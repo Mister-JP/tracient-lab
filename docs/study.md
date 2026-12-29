@@ -20,7 +20,29 @@ Unknown evidence blocks promotion. An irrelevant check needs an explicit rationa
 
 ## 2 · Freeze inputs without opening test examples
 
-Create a private folder with `train.npz` and `val.npz` in the [contract](contract.md). A custodian keeps the test file elsewhere and supplies only its digest. Split whole sites before generating histories. Assign channel zero to the intended evidence and channel one to a comparable control feature. Define both probe labels in writing. Review raw sources for near-duplicates, time alignment, missing objects and physically impossible inputs. Automated checks can only compare the supplied IDs and identical available histories across splits.
+Create a private folder with `train.npz`, `val.npz`, `transfer.npz` and `criteria.json` in the [contract](contract.md). A custodian keeps the test file elsewhere and supplies only its digest. Split whole sites before generating histories. Assign channel zero to the intended evidence and channel one to a comparable control feature. Define both probe labels in writing. Review raw sources for near-duplicates, time alignment, missing objects and physically impossible inputs. Automated checks can only compare the supplied IDs and identical available histories across splits.
+
+The transfer set is a development check on separate sites, opened after the model and all its checkpoints are fixed. Its file hash is computed beforehand. Training, validation, transfer and exam roles need explicit site lists. This version handles studies requiring both day and night at each location. If this population is unsuitable, design a new reviewed contract. Never relabel hours to satisfy the checks.
+
+Use this shape for `criteria.json`. The illustrated numbers and identifiers only demonstrate the syntax. Supply independently justified thresholds. Each evidence value is a distinct lowercase SHA-256 digest for an external record verified by reviewers. The records cover source lineage, label quality and blind audit, causal prefix checks on the actual adapter, required model-specific instruments and omissions, compute ceilings and the complete eligible roster.
+
+```json
+{
+  "min_groups": 50, "min_class_groups": 10, "min_sites": 3,
+  "score_floor": 0.8, "coverage_floor": 0.9,
+  "gain_floor": 0.01, "gap_ceiling": 0.05,
+  "sites": {
+    "train": ["a","b","c"], "val": ["d","e","f"],
+    "transfer": ["g","h","i"], "test": ["j","k","l"]
+  },
+  "evidence": {
+    "lineage": "HASH1", "label_audit": "HASH2", "feature_prefix": "HASH3",
+    "window_checks": "HASH4", "budget": "HASH5", "case_roster": "HASH6"
+  }
+}
+```
+
+Set `min_class_groups` to zero for regression. Classification needs at least one usable group per class and cell. Require at least three sites per role. A missing planned site yields insufficient support. An undeclared site is an error. See [decision logic](measurements.md#transfer-and-uncertainty). Failed or unsupported trials remain diagnostic. Only full-size support counts toward exam eligibility.
 
 Copy a recipe for the study. A null tolerance selects one binary target. A positive tolerance selects a Euclidean vector error in metres. Keep the stage, title, units and task consistent. For a different objective, change the adapter, scorer, examples and tests together and submit a new revision for review.
 
@@ -62,10 +84,11 @@ In the second layout the equivalent of `../study-one` is `../study-seven/S4`. Re
 
 ## 5 · Open one local exam slot
 
-Have the custodian provide the test file and a separate release document.
+Have the custodian provide the test file and a separate release document. Supply a digest of the custodian's independent readiness check and a digest of three fresh consecutive, signed evidence approvals of the locked development result. Verify the evidence separately. The CLI enforces the presence and format of these two references but cannot verify their authors.
 
 ```json
-{"fit":"FIT_MANIFEST_DIGEST","test":"TEST_DIGEST","custodian":"CUSTODIAN_ID","release":true}
+{"fit":"FIT_MANIFEST_DIGEST","test":"TEST_DIGEST","custodian":"CUSTODIAN_ID","release":true,
+ "readiness":"READINESS_DIGEST","evidence_review":"REVIEW_DIGEST"}
 ```
 
 ```sh
@@ -73,10 +96,12 @@ python run.py examine --run ../study-one --inputs ../private/S4 \
   --test ../custody/test.npz --release ../custody/release.json
 ```
 
-The exam creates a new `exam` directory before reading any test cases. That directory consumes the slot even if the file fails verification. It has a separate report and digest. A prepared suite's earlier manifest excludes each later exam directory. Preserve and verify exam digests separately. A demo's suite manifest includes its generated exams. Keep answers, case-level records and reports in custody. Never give them to a model developer for tuning.
+The exam requires passing development checks. It scores absolute performance only. It creates a new `exam` directory before reading any test cases. That directory consumes the slot even if the file fails verification. It has a separate report and digest. A prepared suite's earlier manifest excludes each later exam directory. Preserve and verify exam digests separately. A demo's suite manifest includes its generated exams. Keep answers, case-level records and reports in custody. Never give them to a model developer for tuning.
 
 ## 6 · Close honestly
 
 Three fresh reviewers check the final evidence against the original plan. A pass here can also endorse a negative finding. A failed or inconclusive result grants no deployment authority. This toolkit never promotes a model.
+
+The software checks the required file inventory against write-time hashes before closing each phase. Closing a suite also verifies child manifests. Keep the output folder exclusive to the running process. File loss during a crash, tampering by a concurrent writer and forged declarations require independent controls. No script establishes the truth of an attestation.
 
 Use a new directory for every attempt. A handled failure keeps the error and last completed epochs. A hard kill or disk error can leave a stale live view and missing manifest. Treat it as interrupted. Record the cause and retain the directory. No automatic resume, silent backend change or test retry is permitted. Checkpoints are for inference and diagnostics only. Restart training from its seed after a reviewed repair. Never execute untrusted checkpoints, even with tensor-only loading.

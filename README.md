@@ -16,7 +16,7 @@ python -m unittest discover
 python run.py demo --out ../lab-example
 ```
 
-Open **`../lab-example/index.html`** directly in a browser. The local page refreshes every five seconds during work. Click a stage, then a seed. Follow a missed decision and inspect the corresponding training trace. The exam column opens a separate report. The only terminal records you need to retain separately for verification are the folder names and SHA-256 values printed at closure.
+Open **`../lab-example/index.html`** directly in a browser. The local page refreshes every five seconds during work. Click a stage, then a seed. Follow a missed decision and inspect the corresponding training trace. After selection, the transfer column measures performance on separate development sites. The exam column opens an independent set of generated cases. The S4 example intentionally lacks night observations at one site, so you should see an UNKNOWN check. Demos always exercise the exam code. A reviewed study cannot advance on an unresolved development check. The only terminal records you need to retain separately for verification are the folder names and SHA-256 values printed at closure.
 
 For one stage use `python run.py demo --stage S4 --out ../indicator-example`. The default checks CUDA, then Apple MPS, then CPU. It tries forward, backward, Adam and inference on disposable tensors for each model width. All members of a comparison use one backend. An explicit `--device cpu`, `--device cuda` or `--device mps` pins a demo. An unavailable pinned device or a failure during fitting stops the attempt. File checks, small diagnostic solves and reports use CPU. Tiny jobs can finish faster there.
 
@@ -39,6 +39,7 @@ The examples are independent exercises. No upstream model feeds the next stage. 
 ## Read the evidence
 
 - [Experiment interface](docs/contract.md) defines shapes, clocks and missing observations.
+- [Requirements and tests](docs/coverage.md) connects the original research questions to executable checks and identifies what still needs specialist adapters.
 - [Study procedure](docs/study.md) covers private inputs, independent reviews, compute limits and test custody.
 - [Measurement guide](docs/measurements.md) explains selection, paired comparisons, internal checks and limitations.
 - [Tests](tests/) include hand-counted scores, attempted leakage, corrupted artifacts, missing reviews, interrupted training and a separate exam.
