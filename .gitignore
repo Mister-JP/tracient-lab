@@ -1,0 +1,16 @@
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/pyproject.toml
+!/requirements.txt
+!/*.py
+!/lab/
+!/lab/*.py
+!/lab/*.html
+!/plans/
+!/plans/*.json
+!/docs/
+!/docs/*.md
+!/tests/
+!/tests/*.py
