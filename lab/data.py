@@ -1,5 +1,6 @@
 """Validate small prepared splits and account for every decision before fitting."""
 
+from fractions import Fraction
 import hashlib
 import io
 import math
@@ -206,6 +207,11 @@ def health(split, task):
     return summary
 
 
+def group_count(total, fraction):
+    """Ceiling of the recipe's decimal proportion, avoiding binary product drift."""
+    return math.ceil(total * Fraction(str(fraction)))
+
+
 def subset(split, fraction, seed):
     """Keep ceil(fraction * group count) whole groups in original row order.
 
@@ -222,7 +228,7 @@ def subset(split, fraction, seed):
         raise ValueError("seed must be a nonnegative integer")
     groups = np.unique(split["group"])
     chosen = np.random.default_rng(seed).permutation(groups)[
-        : math.ceil(len(groups) * fraction)
+        : group_count(len(groups), fraction)
     ]
     mask = np.isin(split["group"], chosen)
     sample = {key: value[mask] for key, value in split.items()}

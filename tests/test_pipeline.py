@@ -174,6 +174,35 @@ class Study(unittest.TestCase):
             self.examine()
         self.assertEqual(r.read(self.out / "exam/run.json")["status"], "failed")
 
+    def test_exact_fraction_counts_precede_budget_check(self):
+        for percent in range(1, 101):
+            for groups in (1, 25, 50, 100, 999, 50000):
+                self.assertEqual(
+                    data.group_count(groups, percent / 100),
+                    (groups * percent + 99) // 100,
+                )
+        self.assertEqual(data.group_count(25, 0.2800000000000001), 8)
+        path = self.inputs / "train.npz"
+        with np.load(path, allow_pickle=False) as src:
+            x = dict(src)
+        x["group"] = np.array([f"train-event-{(i // 2) % 24}" for i in range(96)])
+        x["group"][-2:] = "train-event-24"
+        np.savez(path, **x)
+        self.spec.update(fractions=[0.28, 0.32, 1], max_train_examples=900)
+        self.package = plan.freeze(
+            self.spec, self.inputs, r.digest(self.test), "generated schedule"
+        )
+        with patch.object(device, "choose") as choose:
+            with self.assertRaisesRegex(ValueError, "budget"):
+                self.start()
+            choose.assert_not_called()
+        state = r.read(self.out / "fit/run.json")
+        self.assertEqual(
+            (len(state["trials"]), state["skipped_fractions"], state["train_examples"]),
+            (12, [], 1024),
+        )
+        self.assertEqual(state["checks"], "UNKNOWN")
+
     def test_budget_stop(self):
         self.spec["max_train_examples"] = 1
         with patch.object(device, "choose") as choose:

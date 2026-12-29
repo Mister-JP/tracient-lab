@@ -1,6 +1,6 @@
 """Bind the recipe to the inputs, environment and written study before fitting."""
 
-import math
+from .data import group_count
 from . import health, records as r
 
 STAGES = tuple(f"S{i}" for i in range(1, 8))
@@ -151,7 +151,7 @@ def check(plan):
 
 def matrix(spec, groups):
     """For each seed use the same nested groups for all models. Prefer full data when rounded counts match."""
-    counts = {math.ceil(groups * f): f for f in spec["fractions"]}
+    counts = {group_count(groups, f): f for f in spec["fractions"]}
     config = {
         k: spec[k] for k in ("device", "batch", "layers", "heads", "epochs", "lr")
     }
