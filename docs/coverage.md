@@ -1,5 +1,7 @@
 # What the checks can establish
 
+The [Cycle II study map](cycle-ii.md) and [learning comparisons](learning.md) describe future work. Use the checks below to identify which proposed tests still need an adapter or manual evidence.
+
 Use this map alongside [the procedure](study.md). The public runner is for small supervised sequence experiments. The broader research plan asks whether a complete system can deliver a useful warning in time. No success in this repository certifies that claim.
 
 ## Common checks on every attempt

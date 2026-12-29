@@ -139,7 +139,7 @@ class Window:
         self.writes[name] = digest(file)
         return self.writes[name]
 
-    def reconcile(self):
+    def required(self):
         s = self.state
         needed = set()
         if s["phase"] == "fit":
@@ -163,7 +163,11 @@ class Window:
                     file = f"{stage}/{key}/manifest.json"
                     needed.add(file)
                     verify(self.folder / stage / key, self.writes[file])
-        if set(self.writes) != needed:
+        return needed
+
+    def reconcile(self):
+        s = self.state
+        if set(self.writes) != self.required():
             raise ValueError("incomplete evidence inventory")
         for name, expected in self.writes.items():
             file = self.folder / name

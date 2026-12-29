@@ -158,8 +158,8 @@ def score(split, pred, tolerance):
             **extra,
         )
 
-    night = split["night"]
-    result = sliced(np.ones_like(night))
+    night = split.get("night")
+    result = sliced(np.ones_like(split["known"]))
     if tolerance is None:
         result["confidence"] = []
         for threshold in (0.5, 0.7, 0.9, 0.99):
@@ -177,7 +177,9 @@ def score(split, pred, tolerance):
                     all_known=_ratio(h, result["known"]),
                 )
             )
-    result["by_light"] = dict(day=sliced(~night), night=sliced(night))
+    result["by_light"] = (
+        dict(day=sliced(~night), night=sliced(night)) if night is not None else {}
+    )
     result["by_site"] = {
         str(site): sliced(split["site"] == site) for site in np.unique(split["site"])
     }

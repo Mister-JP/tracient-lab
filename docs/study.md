@@ -1,6 +1,12 @@
 # Running a reviewed study
 
+For a [Cycle II assignment](cycle-ii.md), agree on the scoped comparison, independent review and stopping rule before using the procedure below. The plan itself has no execution authority.
+
 The command line supports one trusted local operator and precomputed decision histories. No command downloads recordings, calls a remote service or grants access to a sealed site. Scripts validate files and keep receipts. A coordinator independently verifies identity, consent, reviewer independence, data rights, compute resources and previous use of holdouts. JSON fields are declarations. A person with write access can forge them or duplicate an output directory.
+
+## When prediction must precede scoring
+
+The [current sequence runner](../lab/experiment.py) checks test label summaries before prediction. Its prediction files include targets and known-label masks. These are local evaluation records. For a blinded exam, require a separate reviewed adapter and independent custody. The inference process receives only allowed features, timing, input availability and stable IDs, without answers or outcome-dependent eligibility. Before the custodian joins labels, seal all issued predictions, no-calls, timestamps, model digest and roster. Verify in a fixture that changing the hidden labels cannot alter the prediction artifact. The local exam command alone cannot meet that standard.
 
 ## 1 · Decide what a good result means
 
