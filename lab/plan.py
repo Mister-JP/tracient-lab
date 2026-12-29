@@ -58,6 +58,10 @@ def validate(spec):
         "seeds",
     )
     _require(
+        len({s % 2**32 for s in spec["seeds"]}) == len(spec["seeds"]),
+        "distinct initialization seeds",
+    )
+    _require(
         0 < spec["fractions"][0] and spec["fractions"][-1] == 1,
         "fractions including full data",
     )

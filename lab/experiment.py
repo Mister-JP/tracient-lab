@@ -66,15 +66,15 @@ def _trial(win, row, train, val, control, anchors):
 
     def record(log):
         log["sha256"] = win.track(folder / f"epoch-{log['epoch']}.pt")
+        log.update(
+            exposures=log["train_cases"] * log["epoch"],
+            tokens=log["train_cases"] * log["epoch"] * train["x"].shape[1],
+            seconds=monotonic() - started,
+        )
         row["epochs"].append(log)
         model = _restore(win.folder, row, train, task, log["epoch"])
         for label, split in (("fit", train), ("validation", val)):
             log[label] = metrics.curve(split, engine.predict(model, split, config), tol)
-        log.update(
-            seconds=monotonic() - started,
-            exposures=log["train_cases"] * log["epoch"],
-            tokens=log["train_cases"] * log["epoch"] * train["x"].shape[1],
-        )
         win.emit("epoch", trial=row["id"], **log)
 
     reference = {}
@@ -224,11 +224,11 @@ def _transfer(win, inputs, train, val):
         results=results,
         mean_score=float(np.mean([x["pooled"]["score"] for x in results])),
     )
-    state["checks"] = health.combine(
+    win.outcome = health.combine(
         [v["status"] for v in state["support"].values()]
         + [x["status"] for x in results]
     )
-    win.emit("transfer checked", checks=state["checks"])
+    win.emit("transfer measured")
 
 
 def train(win, package, inputs, approval):
@@ -338,9 +338,9 @@ def examine(root, inputs, test_path, lock, release=None):
         task = plan.task(spec)
         s["health"]["test"] = data.health(test, task)
         s["support"] = {"test": health.support(test, package["criteria"], "test")}
-        s["checks"] = s["support"]["test"]["status"]
+        support_status = s["support"]["test"]["status"]
         win.emit("checking test coverage")
-        if not package["synthetic"] and s["checks"] != "PASS":
+        if not package["synthetic"] and support_status != "PASS":
             raise ValueError("insufficient test evidence")
         for row in state["trials"]:
             if row["id"] in state["selected"]:
@@ -364,7 +364,7 @@ def examine(root, inputs, test_path, lock, release=None):
         if [row["id"] for row in s["trials"]] != state["selected"]:
             raise ValueError("incomplete selection")
         s["mean_score"] = float(np.mean([row["score"]["score"] for row in s["trials"]]))
-        s["checks"] = health.combine(
-            [s["checks"]] + [arm["absolute"]["status"] for arm in s["trials"]]
+        win.outcome = health.combine(
+            [support_status] + [arm["absolute"]["status"] for arm in s["trials"]]
         )
         win.emit("scored fixed selection")

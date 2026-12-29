@@ -91,6 +91,14 @@ class Challenges(unittest.TestCase):
         self.assertTrue(before["any"] and after["any"])
 
     def test_s7_alert_credit_requires_temporal_overlap(self):
+        # Point actors meet at the origin on the same two paths only when aligned.
+        t = np.arange(-2, 3)
+        a = np.column_stack([t, 0 * t])
+        b = np.column_stack([0 * t, t])
+        delayed = np.column_stack([0 * t, t - 1])
+        self.assertTrue(np.any(np.all(a == b, axis=1)))
+        self.assertFalse(np.any(np.all(a == delayed, axis=1)))
+        self.assertTrue(np.all(a[2] == delayed[3]))
         m = ch.warnings(
             {"A": (0, 2), "B": (7, 9)},
             [("A", 1), ("A", 2), ("B", 1), ("B", 10), (None, 9)],

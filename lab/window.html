@@ -102,6 +102,12 @@ function transfer(){
  for(const x of s.transfer.results){
  const d=detail(body,x.trial+' · Paired changes by site');
  table(d,['Site','Known','Hits','Coverage','Wins','Losses','Change','Without site'],Object.entries(x.sites).map(([k,v])=>[k,v.n,pct(v.score),pct(v.coverage),v.wins,v.losses,pct(v.gain),pct(x.leave_one_out[k])]));
+ if(x.candidate_metrics.positive){
+ table(d,['Reader','Brier','Confident errors','Confident calls'],[['Selected',x.candidate_metrics],['Linear',x.control_metrics]].map(([key,v])=>[key,num(v.brier),v.confident_errors,v.confident_calls]));
+ }
+ for(const [key,m] of [['Selected',x.candidate_metrics],['Linear',x.control_metrics]]){
+ const a=detail(d,key+' · transfer metrics and coverage');scores(a,m);
+ }
  detail(d,'Intervals and protected conditions',x);
  }
 }
@@ -169,11 +175,11 @@ function training(parent,row){
  table(right,['Layer','Gradient','Update / weight','Activation SD'],Object.keys(best.grad_norm).map(k=>[k,num(best.grad_norm[k]),pct(best.relative_update[k]),num(best.activations[k]?.std)]));
  el(right,'small','Gradient is the mean batch norm. Updates compare weights at the start and end of the epoch.');
  const trace=detail(parent,'Scores at the end of each epoch');
- table(trace,['Epoch','Fit','Validation','Day','Night','Exposures','Tokens','Elapsed s'],log.map(e=>[e.epoch,pct(e.fit.overall.score),pct(e.validation.overall.score),pct(e.validation.day.score),pct(e.validation.night.score),e.exposures,e.tokens,num(e.seconds)]));
+ table(trace,['Epoch','Fit','Validation','Day','Night','Exposures','Tokens','Elapsed s'],log.map(e=>[e.epoch,pct(e.fit?.overall.score),pct(e.validation?.overall.score),pct(e.validation?.day.score),pct(e.validation?.night.score),e.exposures,e.tokens,num(e.seconds)]));
  const d=detail(parent,'Epoch measurements and checkpoint hashes');
  table(d,['Epoch','Train loss','Val loss','Train cases','Steps','Learning rate','Cases/s'],log.map(e=>[e.epoch,num(e.train_loss),num(e.val_loss),e.train_cases,e.steps,num(e.lr),num(e.train_cases_per_second)]));
  detail(d,'All logged values',log);
- if(!row.probe)return;
+ if(!row.probe?.trace)return;
  const p=row.probe, mask=p.masking;
  const rep=section(parent,'Which clues survive training?');
  el(rep,'p','A small readout tries to recover two labels from each frozen layer. Compare it with shuffled labels on the same '+p.cases+' validation cases. Recovering a clue does not prove the model uses it.');
@@ -243,6 +249,7 @@ function trials(){
  const t=s.trials.find(x=>x.id===id);
  menu.value=id;body.replaceChildren();
  document.querySelectorAll('button[data-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
+ if(t.status==='failed')el(body,'p','Interrupted · '+(t.step?.completed_batches??0)+' batches completed · '+(t.step?.examples??0)+' training examples. A dash marks a missing measurement.','rose');
  if(t.score){
  scores(body,t.score);
  if(t.examples){

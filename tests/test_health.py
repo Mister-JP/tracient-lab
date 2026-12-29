@@ -31,6 +31,25 @@ class Evidence(unittest.TestCase):
             )
         )
 
+    def test_transfer_exposes_confidence_change_with_fixed_hits(self):
+        s = fixtures.sample("S1", "transfer")
+        low = np.full(s["y"].shape, 0.51)
+        high = np.full(s["y"].shape, 0.9999)
+        result = health.transfer(
+            s, high, low, None, metrics.score(s, low, None), self.c
+        )
+        self.assertEqual(result["pooled"]["gain"], 0)
+        a, b = result["candidate_metrics"], result["control_metrics"]
+        self.assertEqual(a["score"], b["score"])
+        self.assertGreater(a["confident_errors"], b["confident_errors"])
+        self.assertGreater(a["brier"], b["brier"])
+        self.assertIn("confidence", a)
+        self.assertIn("night", b["by_light"])
+
+    def test_seed_aliases(self):
+        with self.assertRaisesRegex(ValueError, "initialization seeds"):
+            plan.validate(r.read(r.ROOT / "plans/S1.json") | dict(seeds=[7, 7 + 2**32]))
+
     def test_repetition_is_not_independent_support(self):
         s = {k: np.repeat(v[[1]], 100, axis=0) for k, v in self.s.items()}
         s["y"][:] = 1

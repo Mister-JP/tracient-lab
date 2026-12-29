@@ -12,6 +12,8 @@ The seven generated tasks use eight samples at 5 Hz. They deliberately share tin
 
 The last observation in the generated examples is captured 50 ms before the decision. Its arrival is 30 ms before the decision. S3 targets the decision time. S6 targets exactly three seconds after the decision. Each prediction head sees only the eight earlier captures.
 
+Initialization seeds must differ in their low 32 bits. Two seed numbers that differ by a multiple of 2³² can generate the same starting weights. Compare the recorded initialization hashes too. This guard cannot prove independent runs.
+
 Each value in `draws` defines a seeded permutation of whole groups. Every partial fraction crosses these draws with the weight and optimizer seeds in `seeds`. Full size uses only the first draw because membership is identical. Each fraction takes a prefix rounded up. Equal counts retain the largest fraction. The range at partial sizes includes membership variation if more than one draw is specified. The demonstration uses one fixed draw. The full training split is fixed. Validation stays the same across all cells.
 
 Trainable parameters start from scratch. The linear model sees the entire standardized history flattened. Each transformer projects observations, adds learned time positions, attends within the already available history and uses the last token for one output. There is no per-token prediction of earlier instants. The decision can use every input up to issue time. A raw-data adapter must prove that offline preprocessing and cached features never include any later evidence.
@@ -28,6 +30,8 @@ Select the earliest minimum validation loss within each trial. Log completed che
 - A blank metric has no supported estimate. Inspect sites, lighting and independent event counts before interpreting any change. A high overall score may hide missing night coverage. Sufficient data, reliable labels, domain shift and acceptable performance need separate evidence.
 
 ## Transfer and uncertainty
+
+The aggregate check stays UNKNOWN until the expected artifacts reconcile. Any failed attempt remains UNKNOWN, even if a support check succeeded. Training support and score are different quantities. Inspect transfer confidence, Brier error and confident mistakes for both models alongside their hard decisions. These diagnostic values do not enter the automatic threshold rule.
 
 The software checks count distinct groups with usable labels in **each** site and lighting cell, including positive and negative support separately for binary tasks. Partial-data rows show support for the subset actually drawn. Every selected seed must independently pass the full-size development checks. A strong seed cannot cancel a weak one.
 

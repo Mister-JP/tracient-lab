@@ -202,6 +202,52 @@ class Study(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest"):
             self.start()
 
+    def test_exam_error_never_inherits_pass(self):
+        self.start()
+        original = experiment._restore
+        for fail_after in (0, 1):
+            if fail_after:
+                self.out = self.dir / "next-fit"
+                self.start()
+
+            def stop(*args):
+                if stop.count == fail_after:
+                    raise RuntimeError("cannot restore")
+                stop.count += 1
+                return original(*args)
+
+            stop.count = 0
+            with patch("lab.experiment._restore", side_effect=stop):
+                with self.assertRaises(RuntimeError):
+                    self.examine()
+            result = r.read(self.out / "exam/run.json")
+            self.assertEqual(
+                (result["status"], result["checks"], len(result["trials"])),
+                ("failed", "UNKNOWN", fail_after),
+            )
+            with self.assertRaises(FileExistsError):
+                self.examine()
+
+    def test_failure_after_scoring_blocks_clearance(self):
+        self.start()
+        with patch.object(r.Window, "reconcile", side_effect=ValueError("lost file")):
+            with self.assertRaisesRegex(ValueError, "lost file"):
+                self.examine()
+        result = r.read(self.out / "exam/run.json")
+        self.assertEqual((result["status"], result["checks"]), ("failed", "UNKNOWN"))
+
+    def test_failed_checkpoint_keeps_partial_observations(self):
+        with patch(
+            "lab.experiment._restore", side_effect=RuntimeError("checkpoint failure")
+        ):
+            with self.assertRaises(RuntimeError):
+                self.start()
+        result = r.read(self.out / "fit/run.json")
+        trial = result["trials"][0]
+        self.assertNotIn("fit", trial["epochs"][0])
+        self.assertEqual(trial["epochs"][0]["exposures"], trial["step"]["examples"])
+        self.assertEqual(result["checks"], "UNKNOWN")
+
     def test_deleted_unsealed_probe(self):
         original = r.Window.reconcile
 

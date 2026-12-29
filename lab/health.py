@@ -283,6 +283,8 @@ def transfer(split, pred, control, tol, val_score, c):
         )
     return dict(
         pooled=counts(np.ones_like(n)),
+        candidate_metrics=metrics.score(split, pred, tol),
+        control_metrics=metrics.score(split, control, tol),
         sites=sites,
         protected=protected,
         equal_site=equal,

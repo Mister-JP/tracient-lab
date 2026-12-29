@@ -126,6 +126,9 @@ class Window:
         self.folder = folder
         self.state = dict(phase=phase, status="running", trials=[], health={})
         self.start = time.monotonic()
+        self.outcome = None
+        if phase in ("fit", "exam"):
+            self.state["checks"] = "UNKNOWN"
         self.writes = {}
         self.journal = hashlib.sha256()
 
@@ -207,6 +210,8 @@ class Window:
                 self.__exit__(type(closure), closure, closure.__traceback__)
                 raise
             self.state["status"] = "complete"
+            if self.outcome is not None:
+                self.state["checks"] = self.outcome
         else:
             self.state.update(
                 status="failed",
