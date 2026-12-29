@@ -83,15 +83,27 @@ function section(parent,title){
 function compare(){
  el(main,'h1',Object.keys(s.stages).length===7?'Seven specialist tasks':'Specialist comparison');
  el(main,'p','Open a stage to compare model size, data coverage and seeds. Validation chooses a configuration. The examination measures that choice on separate examples. Each row asks a different question.');
- const header=['Stage · validation','Status','Runs','Device','Selected','Validation'];
+ const header=['Stage · validation','Checks','Runs','Device','Selected','Validation','Transfer'];
  if(s.demo)header.push('Exam · results');
  table(main,header,Object.entries(s.stages).map(([stage,r])=>{
  const title=stage+'   '+(r.title||'');
- const cells=[r.status==='queued'?title:link(title,stage+'/fit/index.html'),r.status,r.count,r.device?.toUpperCase(),r.width==null?null:name(r.width),pct(r.score)];
+ const cells=[r.status==='queued'?title:link(title,stage+'/fit/index.html'),r.checks||r.status,r.count,r.device?.toUpperCase(),r.width==null?null:name(r.width),pct(r.score),pct(r.transfer)];
  if(s.demo)cells.push(r.exam==null?null:link(pct(r.exam),stage+'/exam/index.html'));
  return cells;
  }));
+ el(main,'p','Checks cover data support and transfer rules. UNKNOWN means missing evidence or uncertainty. In a demo the rules are illustrative and all exercises run, even when a check is unresolved.');
  el(main,'p','Each percentage counts hits among all known cases, averaged over seeds. Missing inputs cost a hit. No combined accuracy is defined for these separate tasks.');
+}
+function transfer(){
+ const body=section(main,'Does the choice travel?');
+ el(body,'p','These sites were opened after selection. Each model faces the same cases as the linear baseline. Equal-site gives each location one vote. The gap is validation minus transfer, with sites weighted equally.');
+ table(body,['Run','Baseline','Pooled','Equal-site','Worst site','Gain vs linear','Gap','Checks'],
+ s.transfer.results.map(x=>[x.trial,x.control,pct(x.pooled.score),pct(x.equal_site),pct(x.worst),pct(x.equal_site_gain),pct(x.gap),x.status]));
+ for(const x of s.transfer.results){
+ const d=detail(body,x.trial+' · Paired changes by site');
+ table(d,['Site','Known','Hits','Coverage','Wins','Losses','Change','Without site'],Object.entries(x.sites).map(([k,v])=>[k,v.n,pct(v.score),pct(v.coverage),v.wins,v.losses,pct(v.gain),pct(x.leave_one_out[k])]));
+ detail(d,'Intervals and protected conditions',x);
+ }
 }
 function health(){
  const body=section(main,'Data coverage');
@@ -99,6 +111,14 @@ function health(){
  Object.entries(s.health).map(([k,h])=>[k,h.cases,h.groups,h.sites,h.known,h.unknown,h.known_unavailable,h.usable,h.max_latest_capture_age_ms+' ms']));
  el(body,'p','A known case with no input counts as a miss. Unknown labels stay visible and leave the score. Repeated frames can belong to a single event.');
  el(body,'small','These checks count labels and timing. Label quality, sufficient data and transfer to a new site require independent evidence.');
+ if(s.support){
+ const cells=Object.entries(s.support).flatMap(([role,v])=>v.cells.map(c=>[role,c.site,c.light,c.known_groups,c.usable_groups,c.positive_groups,c.negative_groups,c.status]));
+ const missing=cells.filter(x=>x.at(-1)!=='PASS');
+ if(missing.length)el(body,'p',missing.length+' site and light combinations lack support. First gap · '+missing[0].slice(0,3).join(' / '),'rose');
+ const d=detail(body,'Check support at each site by day and night');
+ table(d,['Split','Site','Light','Known groups','Usable','Positive','Negative','Support'],cells);
+ detail(d,'Group concentration, duplicates and eligibility',s.support);
+ }
  detail(body,'Class balance, label support and timing by split',s.health);
 }
 function chart(parent,log){
@@ -130,6 +150,10 @@ function scores(parent,m){
  table(parent,['Slice','Hits / known','No call','Coverage','Full score','On calls',...(spec.tolerance_m==null?['Precision +','Recall +','F1 +','Brier']:['Median m','p95 m','RMSE m'])],
  rows.map(([k,x])=>[k,x.hits+' / '+x.known,x.no_call,pct(x.coverage),pct(x.score),pct(x.conditional),
  ...(x.positive?[pct(x.positive.precision),pct(x.positive.recall),pct(x.positive.f1),num(x.brier)]:[num(x.median),num(x.p95),num(x.rmse)])]));
+ if(m.confidence){
+ const d=detail(parent,'Confidence versus coverage');
+ table(d,['Minimum','Calls','Coverage','On calls','All known'],m.confidence.map(c=>[pct(c.threshold),c.calls,pct(c.coverage),pct(c.on_calls),pct(c.all_known)]));
+ }
  detail(parent,'Exact counts, errors and probability checks',m);
 }
 
@@ -144,6 +168,8 @@ function training(parent,row){
  el(right,'h3',(row.best?'Selected':'Latest')+' epoch '+best.epoch+'  ·  '+best.parameters.toLocaleString()+' parameters');
  table(right,['Layer','Gradient','Update / weight','Activation SD'],Object.keys(best.grad_norm).map(k=>[k,num(best.grad_norm[k]),pct(best.relative_update[k]),num(best.activations[k]?.std)]));
  el(right,'small','Gradient is the mean batch norm. Updates compare weights at the start and end of the epoch.');
+ const trace=detail(parent,'Scores at the end of each epoch');
+ table(trace,['Epoch','Fit','Validation','Day','Night','Exposures','Tokens','Elapsed s'],log.map(e=>[e.epoch,pct(e.fit.overall.score),pct(e.validation.overall.score),pct(e.validation.day.score),pct(e.validation.night.score),e.exposures,e.tokens,num(e.seconds)]));
  const d=detail(parent,'Epoch measurements and checkpoint hashes');
  table(d,['Epoch','Train loss','Val loss','Train cases','Steps','Learning rate','Cases/s'],log.map(e=>[e.epoch,num(e.train_loss),num(e.val_loss),e.train_cases,e.steps,num(e.lr),num(e.train_cases_per_second)]));
  detail(d,'All logged values',log);
@@ -156,6 +182,19 @@ function training(parent,row){
  if(row.cka_to_first_seed!=null)el(rep,'p','Similarity before the output head to the first seed on the same validation cases · '+num(row.cka_to_first_seed)+'.');
  el(rep,'p','Replace one feature with its training mean. A larger loss increase after removing the intended evidence supports reliance on that feature. Unnatural masks can also change predictions.');
  table(rep,['Removed','Change in loss','Mean absolute output change'],['target','sham'].map(k=>[k==='target'?'Evidence':'Comparison feature',num(mask[k].loss_delta),num(mask[k].mean_absolute_change)]));
+ const examples=detail(rep,'Compare the same cases across checkpoints');
+ table(examples,['Epoch','Layer','Rank','Concept','Nuisance','Mask contrast'],p.trace.map(t=>[t.epoch,t.layer,num(t.rank),pct(t.concept),pct(t.nuisance),num(t.loss_delta)]));
+ const label=el(examples,'label','Case   '),choose=el(label,'select'),panel=el(examples,'div');
+ p.trace[0].examples.forEach((x,i)=>el(choose,'option',x.case+' · '+x.site+' · '+x.issue_ms+' ms').value=i);
+ choose.onchange=()=>{
+ panel.replaceChildren();
+ const vec=y=>y.map(num).join(', ');
+ el(panel,'p','Recorded · '+vec(p.trace[0].examples[choose.value].truth));
+ table(panel,['Epoch','Base','Evidence removed','Comparison removed','Nearest training case'],p.trace.map(t=>{
+ const x=t.examples[choose.value];return [t.epoch,vec(x.base.value),vec(x.target.value),vec(x.sham.value),x.nearest];
+ }));
+ };
+ choose.onchange();
  el(rep,'h3','Spectra, probe counts and nearest examples');
  for(const i of [...new Set([0,1,row.best,log.length])])rep.append(link(i?'Epoch '+i:'Initialization',row.id+'/probe-'+i+'.json'),'   ');
  if(row.runtime){
@@ -174,28 +213,30 @@ function trials(){
  if(s.summary){
  el(main,'h2','Validation by training size');
  el(main,'p','The lowest mean validation loss at full size selects one model across seeds. The score measures hits, so the two rankings may differ.');
- const rows=table(main,['Model','Training groups','Mean loss','Mean score','Seed range','Inspect seed'],
+ const rows=table(main,['Model','Training groups','Mean loss','Mean score','Run range',spec.draws.length>1?'Draw / seed':'Inspect seed'],
  s.summary.map(x=>{
  const group=el(null,'span');
  for(const id of x.trials){
- const b=el(group,'button',s.trials.find(t=>t.id===id).config.seed);
+ const cfg=s.trials.find(t=>t.id===id).config;
+ const b=el(group,'button',(spec.draws.length>1?cfg.draw+' / ':'')+cfg.seed);
  b.dataset.id=id;b.onclick=()=>{select(id);menu.focus();bar.scrollIntoView()};group.append(' ');
  }
  return [name(x.width),pct(x.fraction),num(x.mean_loss),pct(x.mean_score),pct(x.min_score)+' – '+pct(x.max_score),group];
  }));
  rows.forEach((tr,i)=>tr.classList.toggle('chosen',s.selected.includes(s.summary[i].trials[0])));
- el(main,'p','The tinted row is the frozen selection. The range shows the smallest and largest seed scores.');
+ el(main,'p','The tinted row is the frozen selection. The range shows the smallest and largest run scores.');
  if(s.skipped_fractions.length)el(main,'p','Same group counts after rounding, skipped '+s.skipped_fractions.map(pct).join(', '));
  }
  if(!fit&&s.mean_score!=null)el(main,'h2','Mean across frozen seeds · '+pct(s.mean_score));
  if(Object.keys(s.health).length)health();
+ if(s.transfer)transfer();
  if(!s.trials.length)return;
  const bar=el(main,'section',null,'row');
  el(bar,'h2',fit?'Inspect a training run':'Inspect a frozen model');
  const label=el(bar,'label','Run   '),menu=el(label,'select'),body=el(main,'div');
  for(const t of s.trials){
  const prefix=fit?pct(t.fraction)+' · ':'';
- const text=t.id+' · '+name(t.config.width)+' · '+prefix+'seed '+t.config.seed+(fit?' · '+t.status:'');
+ const text=t.id+' · '+name(t.config.width)+' · '+prefix+'draw '+t.config.draw+' · seed '+t.config.seed+(fit?' · '+t.status:'');
  el(menu,'option',text).value=t.id;
  }
  function select(id){
@@ -221,7 +262,9 @@ function trials(){
  if(t.health)detail(body,'Training subset · '+t.health.groups+' groups · '+t.health.usable+' usable',t.health);
  training(body,t);
  }
- detail(body,'Run configuration',t.config);
+ if(t.absolute)detail(body,'Frozen exam bounds',t.absolute);
+ if(t.support)detail(body,'Training support · '+t.support.status,t.support);
+ detail(body,'Run configuration and progress',{config:t.config,progress:t.step,seconds:t.elapsed_s});
  }
  menu.onchange=()=>select(menu.value);
  select(s.trials.find(x=>x.status==='failed'||x.status==='running')?.id||s.selected?.[0]||s.trials[0].id);
@@ -229,6 +272,7 @@ function trials(){
 el(document.querySelector('header'),'strong',[spec?.stage,phase,s.device?.toUpperCase(),s.status].filter(Boolean).join('   /   '),s.status==='failed'?'failed':'accent');
 if(s.demo||plan?.synthetic)el(main,'h3','Generated examples only · software check','rose');
 if(s.status==='running')el(main,'p','In progress · '+s.event+' · refreshes every five seconds. Check the update time if progress stops.');
+if(s.checks)el(main,'p',(s.phase==='fit'?'Support and transfer':'Exam support and score')+' checks · '+s.checks+' · '+(s.plan.synthetic?'Illustrative thresholds only':'Independent evidence review required'),s.checks==='PASS'?'accent':'rose');
 if(s.error)el(main,'p','Stopped after '+s.failed_after+' · '+s.error,'failed');
 if(s.stages)compare();
 if(spec)trials();

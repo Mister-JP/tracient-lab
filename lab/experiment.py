@@ -133,7 +133,21 @@ def _trial(win, row, train, val, control, anchors):
     pred = _predict(folder / "val.npz", chosen, val, config)
     win.track(folder / "val.npz")
     row["score"] = metrics.score(val, pred, tol)
-    row["probe"]["examples"] = snapshot_for_best(folder, selected)
+    row["probe"]["trace"] = []
+    for e in sorted({0, 1, selected, config["epochs"]}):
+        item = r.read(folder / f"probe-{e}.json")
+        layer = item["layers"][item["neighbour_layer"]]
+        row["probe"]["trace"].append(
+            dict(
+                epoch=e,
+                layer=item["neighbour_layer"],
+                rank=layer["effective_rank"],
+                concept=layer["concept"]["accuracy"],
+                nuisance=layer["nuisance"]["accuracy"],
+                loss_delta=item["masking"]["target_minus_sham"],
+                examples=item["interventions"][:8],
+            )
+        )
     row["examples"] = metrics.audit(val, pred, tol)
     row["runtime"] = inspectors.runtime(chosen, val, config)
     if control is not None:
@@ -142,11 +156,6 @@ def _trial(win, row, train, val, control, anchors):
     row["status"] = "complete"
     win.emit("scored", trial=row["id"])
     return pred
-
-
-def snapshot_for_best(folder, selected):
-    result = r.read(folder / f"probe-{selected}.json")
-    return result["interventions"][:8]
 
 
 def compare(rows):
