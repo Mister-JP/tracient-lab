@@ -98,6 +98,7 @@ function health(){
  table(body,['Split','Decisions','Groups','Sites','Known','Unknown','Known, no input','Usable','Oldest latest input'],
  Object.entries(s.health).map(([k,h])=>[k,h.cases,h.groups,h.sites,h.known,h.unknown,h.known_unavailable,h.usable,h.max_latest_capture_age_ms+' ms']));
  el(body,'p','A known case with no input counts as a miss. Unknown labels stay visible and leave the score. Repeated frames can belong to a single event.');
+ el(body,'small','These checks count labels and timing. Label quality, sufficient data and transfer to a new site require independent evidence.');
  detail(body,'Class balance, label support and timing by split',s.health);
 }
 function chart(parent,log){
@@ -203,6 +204,12 @@ function trials(){
  document.querySelectorAll('button[data-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
  if(t.score){
  scores(body,t.score);
+ if(t.examples){
+ const ex=detail(body,'Check individual decisions · validation');
+ el(ex,'p','First three per outcome and light condition, where available. Times are in milliseconds. Binary predictions are probabilities. A dash marks missing evidence.');
+ const vec=x=>x?x.map(num).join(', '):'—';
+ table(ex,['Case','Site','Light','Issue','Input age','Predicted','Recorded','Outcome'],t.examples.map(x=>[x.case,x.site,x.light,x.issue_ms,x.age_ms,vec(x.prediction),vec(x.target),x.outcome]));
+ }
  if(t.paired){
  const p=t.paired;
  el(body,'p','Against linear on the same cases   ·   '+p.wins+' gained, '+p.losses+' lost, '+p.ties+' unchanged. Mean change per event '+pct(p.group_gain)+'.');

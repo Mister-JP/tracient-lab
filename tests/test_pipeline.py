@@ -82,6 +82,13 @@ class Study(unittest.TestCase):
                 row["best"], min(row["epochs"], key=lambda a: a["val_loss"])["epoch"]
             )
             self.assertEqual(row["score"]["no_call"], 3)
+            missing = [e for e in row["examples"] if e["outcome"] == "No input"]
+            self.assertEqual(len(missing), 3)
+            self.assertTrue(
+                all(
+                    e["prediction"] is None and e["target"] is not None for e in missing
+                )
+            )
             folder = self.out / "fit" / row["id"]
             self.assertTrue((folder / "probe-0.json").is_file())
             self.assertEqual(row["initial_sha256"], r.digest(folder / "initial.pt"))

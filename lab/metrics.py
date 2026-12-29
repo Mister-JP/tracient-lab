@@ -75,6 +75,36 @@ def hits(split, pred, tolerance):
     return good & split["known"] & split["available"]
 
 
+def audit(split, pred, tolerance):
+    """First three validation examples in each outcome, separately by lighting."""
+    good = hits(split, pred, tolerance)
+    known, seen = split["known"], split["available"]
+    samples = []
+    for label, mask in (
+        ("Miss", known & seen & ~good),
+        ("Hit", good),
+        ("No input", known & ~seen),
+        ("Unknown", ~known),
+    ):
+        for night in (False, True):
+            for i in np.flatnonzero(mask & (split["night"] == night))[:3]:
+                samples.append(
+                    dict(
+                        case=str(split["case"][i]),
+                        site=str(split["site"][i]),
+                        light="Night" if night else "Day",
+                        outcome=label,
+                        issue_ms=str(split["issue"][i]),
+                        age_ms=int(split["issue"][i]) - int(split["time"][i, -1])
+                        if seen[i]
+                        else None,
+                        prediction=pred[i].tolist() if seen[i] else None,
+                        target=split["y"][i].tolist() if known[i] else None,
+                    )
+                )
+    return samples
+
+
 def score(split, pred, tolerance):
     """Conditional errors and calibration are always paired with coverage."""
     correct = hits(split, pred, tolerance)

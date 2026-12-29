@@ -108,6 +108,7 @@ def _trial(win, row, train, val, control, anchors):
             )
     pred = _predict(folder / "val.npz", chosen, val, config)
     row["score"] = metrics.score(val, pred, tol)
+    row["examples"] = metrics.audit(val, pred, tol)
     row["runtime"] = inspectors.runtime(chosen, val, config)
     if control is not None:
         row["paired"] = metrics.paired(val, pred, control, tol)
@@ -217,7 +218,8 @@ def examine(root, inputs, test_path, lock, release=None):
             release.get("fit") != lock
             or release.get("test") != package["inputs"]["test"]
             or release.get("release") is not True
-            or not str(release.get("custodian") or "").strip()
+            or not isinstance(release.get("custodian"), str)
+            or not release["custodian"].strip()
         ):
             raise ValueError("invalid test release")
     with r.Window(root / "exam", "exam") as win:
