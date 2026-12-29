@@ -143,7 +143,16 @@ def decision(interval, bound, higher=True):
     low, high = interval
     if not higher:
         return decision((-high, -low), -bound)
-    return "PASS" if low >= bound else "FAIL" if high < bound else "UNKNOWN"
+    # Only unit-scale derived proportions and gains use this absolute
+    # roundoff allowance. Counts, raw probabilities and distances stay exact.
+    allowance = 32 * np.finfo(float).eps
+    return (
+        "PASS"
+        if low >= bound - allowance
+        else "FAIL"
+        if high < bound - allowance
+        else "UNKNOWN"
+    )
 
 
 def _sites(values, minimum):

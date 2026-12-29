@@ -279,7 +279,7 @@ function trials(){
 el(document.querySelector('header'),'strong',[spec?.stage,phase,s.device?.toUpperCase(),s.status].filter(Boolean).join('   /   '),s.status==='failed'?'failed':'accent');
 if(s.demo||plan?.synthetic)el(main,'h3','Generated examples only · software check','rose');
 if(s.status==='running')el(main,'p','In progress · '+s.event+' · refreshes every five seconds. Check the update time if progress stops.');
-if(s.checks)el(main,'p',(s.phase==='fit'?'Support and transfer':'Exam support and score')+' checks · '+s.checks+' · '+(s.plan.synthetic?'Illustrative thresholds only':'Independent evidence review required'),s.checks==='PASS'?'accent':'rose');
+if(s.checks)el(main,'p',(s.phase==='fit'?'Support and transfer':'Exam support and score')+' checks · '+s.checks+' · '+(plan?.synthetic?'Illustrative thresholds only':'Independent evidence review required'),s.checks==='PASS'?'accent':'rose');
 if(s.error)el(main,'p','Stopped after '+s.failed_after+' · '+s.error,'failed');
 if(s.stages)compare();
 if(spec)trials();

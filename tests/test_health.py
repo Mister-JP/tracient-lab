@@ -46,6 +46,58 @@ class Evidence(unittest.TestCase):
         self.assertIn("confidence", a)
         self.assertIn("night", b["by_light"])
 
+    def test_confidence_at_both_tails(self):
+        for dtype in (np.float32, np.float64):
+            low, high = dtype(0.1), dtype(0.9)
+            probs = [
+                low,
+                np.nextafter(low, dtype(1)),
+                high,
+                np.nextafter(high, dtype(0)),
+            ]
+            p = np.tile(np.array(probs, dtype=dtype), 30)[:, None]
+            s = dict(
+                site=np.array(["A"] * 120),
+                known=np.ones(120, bool),
+                available=np.ones(120, bool),
+                night=np.zeros(120, bool),
+                y=(p < 0.5).astype(float),
+            )
+            m = metrics.score(s, p, None)
+            self.assertEqual((m["confident_calls"], m["confident_errors"]), (60, 60))
+            self.assertEqual(m["confidence"][2]["calls"], 60)
+            self.assertEqual(m["confidence"][2]["hits"], 0)
+
+    def test_bootstrap_boundary_on_real_counts(self):
+        c = self.c | dict(
+            min_groups=2, min_class_groups=2, score_floor=0.7, gap_ceiling=0.1
+        )
+
+        def roster(role):
+            i = np.arange(120)
+            return dict(
+                group=(i // 10).astype(str),
+                site=np.repeat(c["sites"][role], 40),
+                known=np.ones(120, bool),
+                available=np.ones(120, bool),
+                y=(i % 2)[:, None],
+                night=(i // 10) % 2 == 0,
+            )
+
+        s, t, v = map(roster, ("transfer", "test", "val"))
+        p = np.where(np.arange(120)[:, None] % 10 < 7, s["y"], 1 - s["y"])
+        q = np.where(np.arange(120)[:, None] % 10 < 8, v["y"], 1 - v["y"])
+        val = metrics.score(v, q, None)
+        for bound, expected in ((0.7, "PASS"), (0.7 + 1e-12, "FAIL")):
+            c["score_floor"] = bound
+            self.assertEqual(health.transfer(s, p, p, None, val, c)["status"], expected)
+            self.assertEqual(
+                health.absolute(t, p, None, metrics.score(t, p, None), c)["status"],
+                expected,
+            )
+        c.update(score_floor=0.7, gap_ceiling=0.1 - 1e-12)
+        self.assertEqual(health.transfer(s, p, p, None, val, c)["status"], "FAIL")
+
     def test_seed_aliases(self):
         with self.assertRaisesRegex(ValueError, "initialization seeds"):
             plan.validate(r.read(r.ROOT / "plans/S1.json") | dict(seeds=[7, 7 + 2**32]))

@@ -27,6 +27,23 @@ class FailurePage(TestCase):
                 self.assertIn("batches completed", page.locator("main").inner_text())
                 self.assertIn("UNKNOWN", page.locator("main").inner_text())
                 page.get_by_text("Scores at the end of each epoch").click()
+                rejected = test_pipeline.Study()
+                self.addCleanup(rejected.doCleanups)
+                rejected.setUp()
+                bad = test_pipeline.consent(rejected.package)
+                bad["authorized"] = False
+                with self.assertRaises(ValueError):
+                    rejected.start(bad)
+                page.goto((rejected.out / "fit/index.html").as_uri())
+                self.assertIn("permission or plan", page.locator("main").inner_text())
+                with (
+                    self.assertRaisesRegex(RuntimeError, "cancelled"),
+                    test_pipeline.r.Window(rejected.dir / "open", "fit") as win,
+                ):
+                    page.goto((win.folder / "index.html").as_uri())
+                    self.assertIn("In progress", page.locator("main").inner_text())
+                    self.assertIn("UNKNOWN", page.locator("main").inner_text())
+                    raise RuntimeError("cancelled")
                 self.assertEqual(errors, [])
                 self.assertTrue(
                     page.evaluate("document.documentElement.scrollWidth<=innerWidth")

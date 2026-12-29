@@ -7,8 +7,18 @@ def _ratio(a, b):
     return float(a / b) if b else None
 
 
+def _confident(p, threshold):
+    # The four declared cutoffs have at most two decimal places. Compare both
+    # tails in the saved probability dtype, without subtracting p from one.
+    kind = p.dtype if p.dtype.kind == "f" else np.dtype("float64")
+    low, high = np.asarray([round(1 - threshold, 2), threshold], dtype=kind)
+    return (p <= low) | (p >= high)
+
+
 def _classification(y, p, missed):
     y, p = y.ravel(), p.ravel()
+    confident = _confident(p, 0.9)
+    p = p.astype(float)
     call = p >= 0.5
     tp, fp, tn, fn = [
         int(np.sum((y == truth) & (call == decision)))
@@ -45,7 +55,6 @@ def _classification(y, p, missed):
                 observed=_ratio(y[inside].sum(), n),
             )
         )
-    confident = (p <= 0.1) | (p >= 0.9)
     out["confident_calls"] = int(confident.sum())
     out["confident_errors"] = int(((call != y) & confident).sum())
     return out
@@ -131,7 +140,7 @@ def score(split, pred, tolerance):
         known = rows & split["known"]
         ok = known & split["available"]
         n, k, h = map(int, (known.sum(), ok.sum(), (rows & correct).sum()))
-        y, p = split["y"][ok].astype(float), pred[ok].astype(float)
+        y, p = split["y"][ok].astype(float), pred[ok]
         extra = (
             _classification(y, p, split["y"][known & ~ok])
             if tolerance is None
@@ -155,9 +164,7 @@ def score(split, pred, tolerance):
         result["confidence"] = []
         for threshold in (0.5, 0.7, 0.9, 0.99):
             accepted = (
-                split["known"]
-                & split["available"]
-                & (np.maximum(pred[:, 0], 1 - pred[:, 0]) >= threshold)
+                split["known"] & split["available"] & _confident(pred[:, 0], threshold)
             )
             k, h = int(accepted.sum()), int(correct[accepted].sum())
             result["confidence"].append(
