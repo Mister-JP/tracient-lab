@@ -27,6 +27,32 @@ class FailurePage(TestCase):
                 self.assertIn("batches completed", page.locator("main").inner_text())
                 self.assertIn("UNKNOWN", page.locator("main").inner_text())
                 page.get_by_text("Scores at the end of each epoch").click()
+                original = test_pipeline.r.read
+                for probe in ("probe-0.json", "probe-1.json"):
+
+                    def interrupt(path):
+                        if path.name == probe:
+                            raise OSError("cannot read probe")
+                        return original(path)
+
+                    fixture.out = fixture.dir / probe[:-5]
+                    with patch.object(test_pipeline.r, "read", side_effect=interrupt):
+                        with self.assertRaises(OSError):
+                            fixture.start()
+                    page.goto((fixture.out / "fit/index.html").as_uri())
+                    body = page.locator("body").inner_text()
+                    for phrase in (
+                        "UNKNOWN",
+                        "cannot read probe",
+                        "Checkpoint comparison unavailable",
+                        "Run configuration and progress",
+                        "Artifact manifest",
+                        "reproducibility",
+                        "batches completed",
+                    ):
+                        self.assertIn(phrase, body)
+                    self.assertNotIn("partial evidence.", body)
+                    self.assertEqual(errors, [])
                 rejected = test_pipeline.Study()
                 self.addCleanup(rejected.doCleanups)
                 rejected.setUp()

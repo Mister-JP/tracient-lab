@@ -133,11 +133,11 @@ def _trial(win, row, train, val, control, anchors):
     pred = _predict(folder / "val.npz", chosen, val, config)
     win.track(folder / "val.npz")
     row["score"] = metrics.score(val, pred, tol)
-    row["probe"]["trace"] = []
+    trace = []
     for e in sorted({0, 1, selected, config["epochs"]}):
         item = r.read(folder / f"probe-{e}.json")
         layer = item["layers"][item["neighbour_layer"]]
-        row["probe"]["trace"].append(
+        trace.append(
             dict(
                 epoch=e,
                 layer=item["neighbour_layer"],
@@ -148,6 +148,7 @@ def _trial(win, row, train, val, control, anchors):
                 examples=item["interventions"][:8],
             )
         )
+    row["probe"]["trace"] = trace
     row["examples"] = metrics.audit(val, pred, tol)
     row["runtime"] = inspectors.runtime(chosen, val, config)
     if control is not None:

@@ -179,7 +179,10 @@ function training(parent,row){
  const d=detail(parent,'Epoch measurements and checkpoint hashes');
  table(d,['Epoch','Train loss','Val loss','Train cases','Steps','Learning rate','Cases/s'],log.map(e=>[e.epoch,num(e.train_loss),num(e.val_loss),e.train_cases,e.steps,num(e.lr),num(e.train_cases_per_second)]));
  detail(d,'All logged values',log);
- if(!row.probe?.trace)return;
+ if(!row.probe?.trace?.length || !row.probe.trace.every(t=>t.examples?.length)){
+ if(row.status==='failed')el(parent,'p','Checkpoint comparison unavailable. The run stopped before all probes could be read.','rose');
+ return;
+ }
  const p=row.probe, mask=p.masking;
  const rep=section(parent,'Which clues survive training?');
  el(rep,'p','A small readout tries to recover two labels from each frozen layer. Compare it with shuffled labels on the same '+p.cases+' validation cases. Recovering a clue does not prove the model uses it.');
@@ -208,6 +211,11 @@ function training(parent,row){
  const system=section(parent,'Inference on this device');
  el(system,'p','p50 / p95 / p99   ·   '+rt.p50_p95_p99_ms.map(num).join(' / ')+' ms   ·   '+rt.samples_ms.length+' warm single-case calls. Includes output transfer. Excludes camera capture, queueing and delivery.');
  detail(system,'Timings and memory',rt);
+ }
+}
+function panelOrWarning(parent,title,draw){
+ try {draw()}catch(error){
+ el(parent,'p',title+' unavailable. See the run record for partial evidence. '+error.message,'rose');
  }
 }
 function trials(){
@@ -267,7 +275,7 @@ function trials(){
  }
  if(fit){
  if(t.health)detail(body,'Training subset · '+t.health.groups+' groups · '+t.health.usable+' usable',t.health);
- training(body,t);
+ panelOrWarning(body,'Training charts',()=>training(body,t));
  }
  if(t.absolute)detail(body,'Frozen exam bounds',t.absolute);
  if(t.support)detail(body,'Training support · '+t.support.status,t.support);
@@ -281,8 +289,8 @@ if(s.demo||plan?.synthetic)el(main,'h3','Generated examples only · software che
 if(s.status==='running')el(main,'p','In progress · '+s.event+' · refreshes every five seconds. Check the update time if progress stops.');
 if(s.checks)el(main,'p',(s.phase==='fit'?'Support and transfer':'Exam support and score')+' checks · '+s.checks+' · '+(plan?.synthetic?'Illustrative thresholds only':'Independent evidence review required'),s.checks==='PASS'?'accent':'rose');
 if(s.error)el(main,'p','Stopped after '+s.failed_after+' · '+s.error,'failed');
-if(s.stages)compare();
-if(spec)trials();
+if(s.stages)panelOrWarning(main,'Suite',compare);
+if(spec)panelOrWarning(main,'Comparison',trials);
 if(plan)detail(main,'Inputs, device selection and reproducibility',{plan,devices:s.devices,fit:s.fit_sha256,selection:s.selected});
 if(s.status!=='running')footer.append(link('Artifact manifest','manifest.json'));
 el(footer,'small',s.updated.slice(0,19).replace('T',' ')+' UTC · '+num(s.seconds)+' s');
