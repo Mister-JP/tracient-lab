@@ -8,6 +8,7 @@
   ],
   "heads": 2,
   "layers": 1,
+  "draws": [19],
   "seeds": [
     7,
     41

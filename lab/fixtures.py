@@ -5,7 +5,7 @@ import numpy as np
 
 def sample(stage, role):
     """Eight observations at 5 Hz. Two decisions share each event key."""
-    stage_id, role_id = int(stage[1]), ["train", "val", "test"].index(role)
+    stage_id, role_id = int(stage[1]), ["train", "val", "test", "transfer"].index(role)
     rng = np.random.default_rng(100 * stage_id + role_id)
     n = 96 if role == "train" else 48
     # Motion is defined relative to decision time, including sensor delay.
@@ -34,7 +34,11 @@ def sample(stage, role):
     else:
         raise ValueError("unknown stage")
     i = np.arange(n)
-    night = i % 3 == 0
+    night = i % 2 == 0
+    if (
+        stage == "S4"
+    ):  # Deliberate missing site × night cell to challenge pooled scores.
+        night = i % 3 == 0
     nuisance = rng.normal(size=(n, 1))
     x = np.stack(
         np.broadcast_arrays(values, nuisance, speed, offset + other * t, other), axis=-1
@@ -69,5 +73,5 @@ def sample(stage, role):
 
 def write(stage, folder):
     folder.mkdir()
-    for role in ("train", "val", "test"):
+    for role in ("train", "val", "test", "transfer"):
         np.savez(folder / (role + ".npz"), **sample(stage, role))

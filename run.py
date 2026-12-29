@@ -55,6 +55,9 @@ def suite(out, stages, inputs=None, device=None):
                     if r.read(inputs / s / "plan.json")["recipe"]["stage"] != s:
                         raise ValueError("stage directory mismatch")
                     fit(inputs / s, out / s)
+                win.track(out / s / "fit/manifest.json")
+                if inputs is None:
+                    win.track(out / s / "exam/manifest.json")
                 state = r.read(out / s / "fit/run.json")
                 summary = next(
                     x for x in state["summary"] if x["trials"] == state["selected"]
@@ -66,6 +69,8 @@ def suite(out, stages, inputs=None, device=None):
                     width=summary["width"],
                     score=summary["mean_score"],
                     count=len(state["trials"]),
+                    checks=state["checks"],
+                    transfer=state["transfer"]["mean_score"],
                 )
                 if inputs is None:
                     row["exam"] = r.read(out / s / "exam/run.json")["mean_score"]

@@ -1,7 +1,7 @@
 """Bind the recipe to the inputs, environment and written study before fitting."""
 
 import math
-from . import records as r
+from . import health, records as r
 
 STAGES = tuple(f"S{i}" for i in range(1, 8))
 ROLES = ("methods", "failure", "reproduction")
@@ -21,7 +21,7 @@ def validate(spec):
         isinstance(spec, dict)
         and set(spec)
         == set(
-            "stage title tolerance_m widths heads layers seeds fractions epochs batch lr device max_train_examples".split()
+            "stage title tolerance_m widths heads layers seeds draws fractions epochs batch lr device max_train_examples".split()
         ),
         "recipe keys",
     )
@@ -37,7 +37,7 @@ def validate(spec):
         batch=256, layers=6, heads=16, epochs=1000, max_train_examples=10000000
     ).items():
         _require(type(spec[k]) is int and 1 <= spec[k] <= cap, k)
-    for k in ("widths", "fractions", "seeds"):
+    for k in ("widths", "fractions", "seeds", "draws"):
         items = spec[k]
         _require(
             isinstance(items, list)
@@ -53,7 +53,10 @@ def validate(spec):
         ),
         "widths",
     )
-    _require(all(type(s) is int and 0 <= s < 2**63 for s in spec["seeds"]), "seeds")
+    _require(
+        all(type(s) is int and 0 <= s < 2**63 for s in spec["seeds"] + spec["draws"]),
+        "seeds",
+    )
     _require(
         0 < spec["fractions"][0] and spec["fractions"][-1] == 1,
         "fractions including full data",
@@ -63,7 +66,11 @@ def validate(spec):
     _require(
         t is None or (type(t) in (int, float) and 0 < t < 1e6), "distance tolerance"
     )
-    arms = (1 + len(spec["widths"])) * len(spec["seeds"]) * len(spec["fractions"])
+    arms = (
+        (1 + len(spec["widths"]))
+        * len(spec["seeds"])
+        * (1 + (len(spec["fractions"]) - 1) * len(spec["draws"]))
+    )
     _require(arms <= 128 and arms * spec["epochs"] <= 4096, "matrix size")
 
 
@@ -71,11 +78,18 @@ def freeze(spec, inputs, test_hash, protocol, synthetic=False):
     validate(spec)
     r.check_hash(test_hash)
     _require(isinstance(protocol, str) and bool(protocol.strip()), "protocol")
-    hashes = {k: r.digest(inputs / (k + ".npz")) for k in ("train", "val")}
+    criteria = (
+        health.illustrative(task(spec))
+        if synthetic
+        else r.read(inputs / "criteria.json")
+    )
+    health.validate(criteria, task(spec))
+    hashes = {k: r.digest(inputs / (k + ".npz")) for k in ("train", "val", "transfer")}
     hashes["test"] = test_hash
-    _require(len(set(hashes.values())) == 3, "split hashes")
+    _require(len(set(hashes.values())) == 4, "split hashes")
     return dict(
-        schema=1,
+        schema=2,
+        criteria=criteria,
         recipe=spec,
         inputs=hashes,
         protocol=protocol,
@@ -87,7 +101,7 @@ def freeze(spec, inputs, test_hash, protocol, synthetic=False):
 
 def approve(plan, receipt):
     """Record attestations, never infer consent from a file hash or a score."""
-    _require(plan.get("synthetic") is False and plan["schema"] == 1, "study type")
+    _require(plan.get("synthetic") is False and plan["schema"] == 2, "study type")
     _require(
         receipt["plan"] == r.sha(plan)
         and receipt["authorized"] is True
@@ -116,13 +130,14 @@ def approve(plan, receipt):
 
 def check(plan):
     validate(plan["recipe"])
+    health.validate(plan["criteria"], task(plan["recipe"]))
     _require(
         plan["source"] == r.fingerprint() and plan["environment"] == r.environment(),
         "source or environment",
     )
     _require(
-        set(plan["inputs"]) == {"train", "val", "test"}
-        and len(set(plan["inputs"].values())) == 3,
+        set(plan["inputs"]) == set(health.ROLES)
+        and len(set(plan["inputs"].values())) == 4,
         "split roles",
     )
     for h in plan["inputs"].values():
@@ -137,17 +152,19 @@ def matrix(spec, groups):
         k: spec[k] for k in ("device", "batch", "layers", "heads", "epochs", "lr")
     }
     for fraction in counts.values():
-        for seed in spec["seeds"]:
-            for w in [0, *spec["widths"]]:
-                yield (
-                    fraction,
-                    dict(
-                        config,
-                        seed=seed,
-                        width=w,
-                        model="transformer" if w else "linear",
-                    ),
-                )
+        for draw in spec["draws"][:1] if fraction == 1 else spec["draws"]:
+            for seed in spec["seeds"]:
+                for w in [0, *spec["widths"]]:
+                    yield (
+                        fraction,
+                        dict(
+                            config,
+                            seed=seed,
+                            draw=draw,
+                            width=w,
+                            model="transformer" if w else "linear",
+                        ),
+                    )
 
 
 def bounds(split):

@@ -110,11 +110,65 @@ def verify(folder, expected):
     return read(folder / "run.json")
 
 
+def _display(value):
+    """JSON in a browser rounds integers outside this range."""
+    if isinstance(value, dict):
+        return {k: _display(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_display(v) for v in value]
+    if type(value) is int and abs(value) >= 2**53:
+        return str(value)
+    return value
+
+
 class Window:
     def __init__(self, folder, phase):
         self.folder = folder
         self.state = dict(phase=phase, status="running", trials=[], health={})
         self.start = time.monotonic()
+        self.writes = {}
+        self.journal = hashlib.sha256()
+
+    def track(self, file):
+        name = file.relative_to(self.folder).as_posix()
+        if name in self.writes:
+            raise ValueError("duplicate artifact")
+        self.writes[name] = digest(file)
+        return self.writes[name]
+
+    def reconcile(self):
+        s = self.state
+        needed = set()
+        if s["phase"] == "fit":
+            for row in s["trials"]:
+                prefix = row["id"] + "/"
+                names = ["initial.pt", "membership.npy", "val.npz"]
+                names.extend(
+                    f"epoch-{e}.pt" for e in range(1, row["config"]["epochs"] + 1)
+                )
+                names.extend(
+                    f"probe-{e}.json"
+                    for e in {0, 1, row["best"], row["config"]["epochs"]}
+                )
+                needed.update(prefix + n for n in names)
+            needed.update(s["transfer"]["files"])
+        elif s["phase"] == "exam":
+            needed.update(x + ".npz" for x in s["selected"])
+        elif s["phase"] == "suite":
+            for stage in s["stages"]:
+                for key in ["fit", "exam"] if s["demo"] else ["fit"]:
+                    file = f"{stage}/{key}/manifest.json"
+                    needed.add(file)
+                    verify(self.folder / stage / key, self.writes[file])
+        if set(self.writes) != needed:
+            raise ValueError("incomplete evidence inventory")
+        for name, expected in self.writes.items():
+            file = self.folder / name
+            if file.is_symlink() or not file.is_file() or digest(file) != expected:
+                raise ValueError(f"evidence lost or changed: {name}")
+        if digest(self.folder / "events.jsonl") != self.journal.hexdigest():
+            raise ValueError("journal changed before sealing")
+        s["write_digests"] = self.writes
 
     def __enter__(self):
         self.folder.mkdir(parents=True, mode=0o700)
@@ -128,8 +182,10 @@ class Window:
             event=event,
         )
         item = dict(event=event, utc=self.state["updated"], **detail)
-        with (self.folder / "events.jsonl").open("a", encoding="utf8") as f:
-            print(encode(item), file=f)
+        line = (encode(item) + "\n").encode()
+        self.journal.update(line)
+        with (self.folder / "events.jsonl").open("ab") as f:
+            f.write(line)
         raw = encode(self.state)
         save(self.folder / "run.json", raw + "\n")
         template = (ROOT / "lab/window.html").read_text(encoding="utf8")
@@ -139,12 +195,17 @@ class Window:
             else ""
         )
         html = template.replace("<!--refresh-->", refresh).replace(
-            "/*payload*/", raw.replace("<", r"\u003c")
+            "/*payload*/", encode(_display(self.state)).replace("<", r"\u003c")
         )
         save(self.folder / "index.html", html)
 
     def __exit__(self, kind, error, tb):
         if error is None:
+            try:
+                self.reconcile()
+            except Exception as closure:
+                self.__exit__(type(closure), closure, closure.__traceback__)
+                raise
             self.state["status"] = "complete"
         else:
             self.state.update(

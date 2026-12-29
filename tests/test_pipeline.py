@@ -17,6 +17,7 @@ from lab import (
     engine,
     experiment,
     fixtures,
+    health,
     inspectors,
     plan,
     records as r,
@@ -49,7 +50,21 @@ class Study(unittest.TestCase):
         self.out = self.dir / "attempt"
         self.inputs = self.dir / "source"
         self.test = self.dir / "different-custodian.npz"
-        fixtures.write("S4", self.inputs)
+        self.inputs.mkdir()
+        # A supported roster to exercise the prepared-data path.
+        for role in health.ROLES:
+            src = fixtures.sample("S4", role)
+            for site in np.unique(src["site"]):
+                for cls in [0, 1]:
+                    ix = np.flatnonzero(
+                        src["known"]
+                        & src["available"]
+                        & (src["site"] == site)
+                        & (src["y"][:, 0] == cls)
+                    )
+                    src["night"][ix] = np.arange(len(ix)) % 2 == 0
+            np.savez(self.inputs / (role + ".npz"), **src)
+        r.save(self.inputs / "criteria.json", r.encode(health.illustrative("binary")))
         (self.inputs / "test.npz").rename(self.test)
         self.spec = r.read(r.ROOT / "plans/S4.json") | dict(
             epochs=2, device="cpu", widths=[8], fractions=[1]
@@ -67,7 +82,12 @@ class Study(unittest.TestCase):
         run.fit(self.inputs, self.out)
         lock = r.digest(self.out / "fit/manifest.json")
         self.release = dict(
-            fit=lock, test=r.digest(self.test), custodian="outside", release=True
+            fit=lock,
+            test=r.digest(self.test),
+            custodian="outside",
+            release=True,
+            readiness=r.sha("ready"),
+            evidence_review=r.sha("reviewed"),
         )
         return r.verify(self.out / "fit", lock)
 
@@ -80,10 +100,11 @@ class Study(unittest.TestCase):
         with patch.object(data, "load", wraps=data.load) as load:
             state = self.start()
             self.assertEqual(
-                [c.args[0].name for c in load.call_args_list], ["train.npz", "val.npz"]
+                [c.args[0].name for c in load.call_args_list],
+                ["train.npz", "val.npz", "transfer.npz"],
             )
         self.assertEqual(state["status"], "complete")
-        self.assertEqual(set(state["health"]), {"train", "val"})
+        self.assertEqual(set(state["health"]), {"train", "val", "transfer"})
         self.assertNotIn("</script><b>", (self.out / "fit/index.html").read_text())
         self.assertEqual(len(state["selected"]), 2)
         for row in state["trials"]:
@@ -181,10 +202,89 @@ class Study(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest"):
             self.start()
 
+    def test_deleted_unsealed_probe(self):
+        original = r.Window.reconcile
+
+        def damage(window):
+            (window.folder / "run-001/probe-0.json").unlink()
+            original(window)
+
+        with patch.object(r.Window, "reconcile", damage):
+            with self.assertRaisesRegex(ValueError, "evidence lost"):
+                self.start()
+        self.assertEqual(r.read(self.out / "fit/run.json")["status"], "failed")
+
+    def test_changed_unsealed_prediction(self):
+        original = r.Window.reconcile
+
+        def damage(window):
+            (window.folder / "run-001/val.npz").write_bytes(b"changed")
+            original(window)
+
+        with patch.object(r.Window, "reconcile", damage):
+            with self.assertRaisesRegex(ValueError, "evidence lost"):
+                self.start()
+
+    def test_readiness_and_support_block_release(self):
+        self.start()
+        del self.release["readiness"]
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.examine()
+        self.assertFalse((self.out / "exam").exists())
+        self.package["criteria"]["min_groups"] = 999
+        self.out = self.dir / "second"
+        state = self.start()
+        self.assertEqual(state["checks"], "UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "did not pass"):
+            self.examine()
+
+    def test_transfer_cannot_choose_model(self):
+        first = self.start()
+        transfer = self.inputs / "transfer.npz"
+        with np.load(transfer, allow_pickle=False) as file:
+            s = dict(file)
+        s["y"][s["known"]] = 1 - s["y"][s["known"]]
+        np.savez(transfer, **s)
+        self.package["inputs"]["transfer"] = r.digest(transfer)
+        self.out = self.dir / "second"
+        second = self.start()
+        self.assertEqual(first["selected"], second["selected"])
+        for a, b in zip(first["trials"], second["trials"]):
+            self.assertEqual(a["best"], b["best"])
+            self.assertEqual(
+                [e["sha256"] for e in a["epochs"]], [e["sha256"] for e in b["epochs"]]
+            )
+        self.assertNotEqual(first["transfer"]["results"], second["transfer"]["results"])
+
+    def test_first_batch_failure_record(self):
+        original = torch.optim.Adam.step
+        counter = 0
+
+        def stop(optimizer, *args, **kwargs):
+            nonlocal counter
+            counter += 1
+            if counter == 4:  # two device checks and one good training step
+                raise RuntimeError("step failed")
+            return original(optimizer, *args, **kwargs)
+
+        with patch.object(torch.optim.Adam, "step", stop):
+            with self.assertRaisesRegex(RuntimeError, "step failed"):
+                self.start()
+        t = r.read(self.out / "fit/run.json")["trials"][0]
+        self.assertEqual(
+            t["step"], dict(epoch=1, batch_started=2, examples=32, completed_batches=1)
+        )
+        self.assertEqual(t["epochs"], [])
+
     def test_abort_keeps_epoch_and_window(self):
-        with patch(
-            "lab.engine._train", side_effect=[{"train_loss": 0}, KeyboardInterrupt()]
-        ):
+        original = engine._train
+
+        def interrupt(*args):
+            if args[-1]["epoch"] == 2:
+                raise KeyboardInterrupt
+            return original(*args)
+
+        with patch("lab.engine._train", side_effect=interrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.start()
         folder = self.out / "fit"

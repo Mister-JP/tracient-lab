@@ -105,6 +105,24 @@ def audit(split, pred, tolerance):
     return samples
 
 
+def curve(split, pred, tolerance):
+    good = hits(split, pred, tolerance)
+
+    def stat(mask):
+        m = mask & split["known"]
+        n = int(m.sum())
+        return dict(known=n, hits=int(good[m].sum()), score=_ratio(good[m].sum(), n))
+
+    return dict(
+        overall=stat(split["known"]),
+        day=stat(~split["night"]),
+        night=stat(split["night"]),
+        sites={
+            str(site): stat(split["site"] == site) for site in np.unique(split["site"])
+        },
+    )
+
+
 def score(split, pred, tolerance):
     """Conditional errors and calibration are always paired with coverage."""
     correct = hits(split, pred, tolerance)
@@ -133,6 +151,25 @@ def score(split, pred, tolerance):
 
     night = split["night"]
     result = sliced(np.ones_like(night))
+    if tolerance is None:
+        result["confidence"] = []
+        for threshold in (0.5, 0.7, 0.9, 0.99):
+            accepted = (
+                split["known"]
+                & split["available"]
+                & (np.maximum(pred[:, 0], 1 - pred[:, 0]) >= threshold)
+            )
+            k, h = int(accepted.sum()), int(correct[accepted].sum())
+            result["confidence"].append(
+                dict(
+                    threshold=threshold,
+                    calls=k,
+                    hits=h,
+                    coverage=_ratio(k, result["known"]),
+                    on_calls=_ratio(h, k),
+                    all_known=_ratio(h, result["known"]),
+                )
+            )
     result["by_light"] = dict(day=sliced(~night), night=sliced(night))
     result["by_site"] = {
         str(site): sliced(split["site"] == site) for site in np.unique(split["site"])

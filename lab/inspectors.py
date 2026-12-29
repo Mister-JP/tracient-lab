@@ -44,6 +44,8 @@ def snapshot(model, train, val, task, config, reference):
         for i, j in enumerate(distances.argmin(axis=1))
     ]
     result["probe_train_ids"] = train["case"][tr].tolist()
+    for pair, row in zip(result["neighbours"], result["interventions"]):
+        row["nearest"] = pair["nearest"]
     return result, grams
 
 

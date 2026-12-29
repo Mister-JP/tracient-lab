@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from . import probes
+from . import health, probes
 
 
 def _device(config):
@@ -106,6 +106,8 @@ def _build(split, task, config):
 
 
 def _usable(split, limit=None):
+    if limit and "group" in split:
+        return health.sample(split, limit)
     rows = np.flatnonzero(split["known"] & split["available"])[:limit]
     if not len(rows):
         raise ValueError("no usable labels")
@@ -151,7 +153,7 @@ def _snapshot(group):
     return torch.cat([p.detach().flatten() for p in group]).cpu().double()
 
 
-def _train(model, optimizer, train, rows, config):
+def _train(model, optimizer, train, rows, config, progress):
     """Mean pre-step loss by case, pre-step gradients by batch, net update over epoch."""
     model.train()
     groups = dict(_groups(model))
@@ -159,7 +161,8 @@ def _train(model, optimizer, train, rows, config):
     gradients = torch.zeros(len(groups), device=config["device"])
     start = perf_counter()
     total = 0.0
-    for x, y in _batches(train, rows, config):
+    for step, (x, y) in enumerate(_batches(train, rows, config), 1):
+        progress["batch_started"] = step
         optimizer.zero_grad(set_to_none=True)
         loss = _finite(_loss(model.task, model(x), y))
         loss.backward()
@@ -172,6 +175,8 @@ def _train(model, optimizer, train, rows, config):
             )
         gradients += _finite(torch.stack(norms))
         optimizer.step()
+        progress["completed_batches"] += 1
+        progress["examples"] += len(x)
         total += loss.item() * len(x)
     after = {key: _finite(_snapshot(group)) for key, group in groups.items()}
     elapsed = perf_counter() - start
@@ -231,7 +236,7 @@ def _publish(model, path):
             temp.unlink(missing_ok=True)
 
 
-def fit(train, val, task, config, out, emit, *, before=None):
+def fit(train, val, task, config, out, emit, *, before=None, progress=None):
     """Fit only known, available cases. Select earliest minimum validation loss."""
     out = Path(out)
     if not out.is_dir():
@@ -268,10 +273,16 @@ def fit(train, val, task, config, out, emit, *, before=None):
             train_positive=int(train["y"][rows].sum(dtype=np.int64)),
             val_positive=int(val["y"][dev].sum(dtype=np.int64)),
         )
+    if progress is None:
+        progress = {}
+    progress.update(completed_batches=0, examples=0)
     best = math.inf
     for epoch in range(1, epochs + 1):
         log = dict(epoch=epoch, **common)
-        log.update(_train(model, optimizer, train, rng.permutation(rows), config))
+        progress.update(epoch=epoch, batch_started=0)
+        log.update(
+            _train(model, optimizer, train, rng.permutation(rows), config, progress)
+        )
         log.update(_validate(model, val, dev, config))
         json.dumps(log, allow_nan=False)
         if log["val_loss"] < best:
@@ -344,10 +355,12 @@ def diagnose(model, train, val, task, config):
     y = torch.from_numpy(val["y"][dev])
     base = _finite(_loss(task, logits, y)).item()
     masks = dict(base_loss=base)
+    outputs = {"base": _output(task, logits).numpy()}
     for index, name in enumerate(("target", "sham")):
         masked = x.copy()
         masked[:, :, index] = model.center[index].item()
         changed = _forward(model, masked, config)
+        outputs[name] = _output(task, changed).numpy()
         shift = (_output(task, changed) - _output(task, logits)).abs().mean()
         masks[name] = dict(
             loss_delta=_finite(_loss(task, changed, y)).item() - base,
@@ -365,5 +378,27 @@ def diagnose(model, train, val, task, config):
         masking=masks,
         layers=probes.measure(source, target, labels, config["seed"]),
     )
+    if "case" in val:
+        report["interventions"] = []
+
+        def loss(p, y):
+            if task == "regression":
+                return float(((p.astype(float) - y) ** 2).mean())
+            q = p[0] if y[0] else 1 - float(p[0])
+            return -math.log(max(1e-12, q))
+
+        for j, i in enumerate(dev):
+            row = dict(
+                case=str(val["case"][i]),
+                group=str(val["group"][i]),
+                site=str(val["site"][i]),
+                issue_ms=str(val["issue"][i]),
+                truth=val["y"][i].tolist(),
+            )
+            for name, values in outputs.items():
+                row[name] = dict(
+                    value=values[j].tolist(), loss=loss(values[j], val["y"][i])
+                )
+            report["interventions"].append(row)
     json.dumps(report, allow_nan=False)
     return report
