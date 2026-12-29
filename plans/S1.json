@@ -1,0 +1,24 @@
+{
+  "stage": "S1",
+  "title": "Is a road user visible?",
+  "tolerance_m": null,
+  "widths": [
+    8,
+    16
+  ],
+  "heads": 2,
+  "layers": 1,
+  "seeds": [
+    7,
+    41
+  ],
+  "fractions": [
+    0.5,
+    1
+  ],
+  "epochs": 3,
+  "batch": 32,
+  "lr": 0.008,
+  "device": "cpu",
+  "max_train_examples": 10000
+}

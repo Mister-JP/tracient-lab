@@ -1,0 +1,133 @@
+"""Count each known decision once. Unsupported quantities remain null."""
+
+import numpy as np
+
+
+def _ratio(a, b):
+    return float(a / b) if b else None
+
+
+def _classification(y, p, missed):
+    y, p = y.ravel(), p.ravel()
+    call = p >= 0.5
+    tp, fp, tn, fn = [
+        int(np.sum((y == truth) & (call == decision)))
+        for truth, decision in [(1, 1), (0, 1), (0, 0), (1, 0)]
+    ]
+    unseen = int(missed.sum())
+    out = dict(
+        tp=tp,
+        fp=fp,
+        tn=tn,
+        fn=fn,
+        missed_positive=unseen,
+        missed_negative=len(missed) - unseen,
+    )
+    for name, hits, errors, misses in [
+        ("positive", tp, fp, fn + unseen),
+        ("negative", tn, fn, fp + len(missed) - unseen),
+    ]:
+        out[name] = dict(
+            precision=_ratio(hits, hits + errors),
+            recall=_ratio(hits, hits + misses),
+            f1=_ratio(2 * hits, 2 * hits + errors + misses),
+        )
+    # Five fixed probability bins, with 1.0 in the last one.
+    out["brier"] = float(np.mean((p - y) ** 2)) if len(y) else None
+    out["calibration"] = []
+    for i in range(5):
+        inside = np.minimum((p * 5).astype(int), 4) == i
+        n = int(inside.sum())
+        out["calibration"].append(
+            dict(
+                count=n,
+                probability=_ratio(p[inside].sum(), n),
+                observed=_ratio(y[inside].sum(), n),
+            )
+        )
+    confident = (p <= 0.1) | (p >= 0.9)
+    out["confident_calls"] = int(confident.sum())
+    out["confident_errors"] = int(((call != y) & confident).sum())
+    return out
+
+
+def _regression(y, p):
+    if not len(y):
+        return dict(bias=None, rmse=None, median=None, p95=None)
+    gap = np.linalg.norm(p - y, axis=1)
+    return dict(
+        bias=(p - y).mean(0).tolist(),
+        rmse=float(np.sqrt(np.mean(gap**2))),
+        median=float(np.median(gap)),
+        p95=float(np.percentile(gap, 95)),
+    )
+
+
+def hits(split, pred, tolerance):
+    if pred.shape != split["y"].shape or not np.isfinite(pred).all():
+        raise ValueError("invalid predictions")
+    if tolerance is None:
+        if pred.shape[1] != 1 or (pred < 0).any() or (pred > 1).any():
+            raise ValueError("invalid probabilities")
+        good = (pred[:, 0] >= 0.5) == split["y"][:, 0]
+    else:
+        good = np.linalg.norm(pred.astype(float) - split["y"], axis=1) <= tolerance
+    return good & split["known"] & split["available"]
+
+
+def score(split, pred, tolerance):
+    """Conditional errors and calibration are always paired with coverage."""
+    correct = hits(split, pred, tolerance)
+
+    def sliced(rows):
+        known = rows & split["known"]
+        ok = known & split["available"]
+        n, k, h = map(int, (known.sum(), ok.sum(), (rows & correct).sum()))
+        y, p = split["y"][ok].astype(float), pred[ok].astype(float)
+        extra = (
+            _classification(y, p, split["y"][known & ~ok])
+            if tolerance is None
+            else _regression(y, p)
+        )
+        return dict(
+            cases=int(rows.sum()),
+            known=n,
+            calls=k,
+            hits=h,
+            no_call=n - k,
+            coverage=_ratio(k, n),
+            score=_ratio(h, n),
+            conditional=_ratio(h, k),
+            **extra,
+        )
+
+    night = split["night"]
+    result = sliced(np.ones_like(night))
+    result["by_light"] = dict(day=sliced(~night), night=sliced(night))
+    result["by_site"] = {
+        str(site): sliced(split["site"] == site) for site in np.unique(split["site"])
+    }
+    return result
+
+
+def paired(split, pred, control, tolerance):
+    """Same rows. Bootstrap the mean paired change over complete groups, not frames."""
+    candidate, baseline = hits(split, pred, tolerance), hits(split, control, tolerance)
+    delta = candidate.astype(int) - baseline.astype(int)
+    mask = split["known"]
+    groups, idx = np.unique(split["group"][mask], return_inverse=True)
+    means = np.bincount(idx, weights=delta[mask]) / np.bincount(idx)
+    ci = None
+    if len(groups) >= 2:
+        rng = np.random.default_rng(17)
+        boot = [rng.choice(means, len(means)).mean() for _ in range(500)]
+        ci = np.percentile(boot, [2.5, 97.5]).tolist()
+    return dict(
+        wins=int((delta > 0).sum()),
+        losses=int((delta < 0).sum()),
+        ties=int((mask & (delta == 0)).sum()),
+        groups=len(groups),
+        case_gain=float(delta[mask].mean()),
+        group_gain=float(means.mean()),
+        group_interval=ci,
+    )
