@@ -11,7 +11,16 @@ import numpy as np
 import torch
 
 import run
-from lab import data, device, experiment, fixtures, plan, records as r
+from lab import (
+    data,
+    device,
+    engine,
+    experiment,
+    fixtures,
+    inspectors,
+    plan,
+    records as r,
+)
 
 
 def consent(package):
@@ -225,6 +234,58 @@ class Study(unittest.TestCase):
             {f for f, c in plan.matrix(self.spec | dict(fractions=[0.1, 0.5, 1]), 1)},
             {1},
         )
+
+    def test_neighbour_can_differ_from_output_match(self):
+        def subset(role, rows):
+            src = fixtures.sample("S1", role)
+            return {k: v[rows] for k, v in src.items()}
+
+        train, val = subset("train", [1, 2]), subset("val", [1])
+        train["x"] = np.array([[0, 100, 0, 0], [1, 0, 0, 0]], np.float32).reshape(
+            2, 2, 2
+        )
+        val["x"] = np.zeros((1, 2, 2), np.float32)
+        cfg = next(plan.matrix(self.spec, 1))[1]
+        model = engine._build(train, "binary", cfg)
+        with torch.no_grad():
+            model.head.weight.copy_(torch.tensor([[1.0, 0.0, 0.0, 0.0]]))
+            model.head.bias.zero_()
+        self.assertEqual(
+            engine.predict(model, train, cfg)[0, 0],
+            engine.predict(model, val, cfg)[0, 0],
+        )
+        sample, _ = inspectors.snapshot(model, train, val, "binary", cfg, {})
+        self.assertEqual(sample["neighbour_layer"], "input")
+        self.assertEqual(sample["neighbours"][0]["nearest"], "train-row-2")
+        cfg.update(model="transformer", width=8)
+        sample, _ = inspectors.snapshot(
+            engine._build(train, "binary", cfg), train, val, "binary", cfg, {}
+        )
+        self.assertEqual(sample["neighbour_layer"], "block_0")
+
+    def test_decision_clock_includes_capture_delay(self):
+        for stage, seconds in (("S3", 0), ("S6", 3)):
+            x, vx, y, vy = np.random.default_rng(100 * int(stage[1]) + 1).normal(
+                size=(4, 48, 1)
+            )
+            s = fixtures.sample(stage, "val")
+            delay = (s["issue"] - s["time"][:, -1])[:, None] / 1000
+            np.testing.assert_allclose(delay, 0.05)
+            at_capture = np.hstack([x - delay * vx, y - delay * vy])
+            expected = at_capture + (delay + seconds) * np.hstack([vx, vy])
+            np.testing.assert_allclose(
+                s["y"][s["known"]], expected[s["known"]], rtol=1e-6
+            )
+            # Verify the latest observed position actually moved back 50 ms.
+            pos = s["x"][:, -1, [0, 3]]
+            rng = np.random.default_rng(100 * int(stage[1]) + 1)
+            rng.normal(size=(5, 48, 1))
+            noise = (
+                rng.normal(size=s["x"].shape)[:, -1, [0, 3]]
+                * np.where(s["night"], 0.22, 0.07)[:, None]
+            )
+            mask = s["available"]
+            np.testing.assert_allclose(pos[mask], (at_capture + noise)[mask], rtol=1e-6)
 
     def test_all_stage_contracts(self):
         for stage in plan.STAGES:

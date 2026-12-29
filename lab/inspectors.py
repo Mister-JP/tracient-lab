@@ -34,7 +34,8 @@ def snapshot(model, train, val, task, config, reference):
     # Train and validation are already group-disjoint. Audit nearest train neighbours.
     source = {}
     engine._forward(model, train["x"][tr], config, source)
-    key = list(layers)[-1]
+    key = f"block_{len(model.blocks) - 1}" if model.blocks else "input"
+    result["neighbour_layer"] = key
     left = np.concatenate(layers[key]).astype(float)
     right = np.concatenate(source[key]).astype(float)
     distances = (left**2).sum(1)[:, None] + (right**2).sum(1) - 2 * left @ right.T

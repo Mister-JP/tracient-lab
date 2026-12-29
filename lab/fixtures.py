@@ -8,7 +8,9 @@ def sample(stage, role):
     stage_id, role_id = int(stage[1]), ["train", "val", "test"].index(role)
     rng = np.random.default_rng(100 * stage_id + role_id)
     n = 96 if role == "train" else 48
-    t = np.arange(-7, 1)[None, :] / 5
+    # Motion is defined relative to decision time, including sensor delay.
+    capture_ms = np.arange(-7, 1)[None, :] * 200 - 50
+    t = capture_ms / 1000
     signal, speed, offset, other = rng.normal(size=(4, n, 1))
     tags = signal > 0
     values = signal + 0 * t
@@ -43,7 +45,7 @@ def sample(stage, role):
     y = y.astype(np.float32)
     y[~known] = 0
     issue = 5000 + 2400 * i
-    capture = issue[:, None] - 50 + (1000 * t).round().astype(np.int64)
+    capture = issue[:, None] + capture_ms
 
     def labels(kind, seq):
         return np.array([f"{role}-{kind}-{v}" for v in seq])

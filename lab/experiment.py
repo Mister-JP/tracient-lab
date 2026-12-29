@@ -88,7 +88,7 @@ def _trial(win, row, train, val, control, anchors):
         )
         if e == selected:
             # One last-layer Gram matrix per width, freed at the next fraction.
-            final = grams[list(grams)[-1]]
+            final = grams[snapshot["neighbour_layer"]]
             first = anchors.setdefault(config["width"], final)
             if (
                 config["seed"] != spec["seeds"][0]

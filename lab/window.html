@@ -153,7 +153,7 @@ function training(parent,row){
  el(rep,'p','A small readout tries to recover two labels from each frozen layer. Compare it with shuffled labels on the same '+p.cases+' validation cases. Recovering a clue does not prove the model uses it.');
  table(rep,['Layer','Concept','Shuffled','Nuisance','Shuffled','Effective rank','Similarity to init'],
  Object.entries(p.layers).map(([k,v])=>[k,pct(v.concept.accuracy),pct(v.concept.shuffled_accuracy),pct(v.nuisance.accuracy),pct(v.nuisance.shuffled_accuracy),num(v.effective_rank),num(v.cka_to_initial)]));
- if(row.cka_to_first_seed!=null)el(rep,'p','Final-layer similarity to the first seed on the same validation cases · '+num(row.cka_to_first_seed)+'.');
+ if(row.cka_to_first_seed!=null)el(rep,'p','Similarity before the output head to the first seed on the same validation cases · '+num(row.cka_to_first_seed)+'.');
  el(rep,'p','Replace one feature with its training mean. A larger loss increase after removing the intended evidence supports reliance on that feature. Unnatural masks can also change predictions.');
  table(rep,['Removed','Change in loss','Mean absolute output change'],['target','sham'].map(k=>[k==='target'?'Evidence':'Comparison feature',num(mask[k].loss_delta),num(mask[k].mean_absolute_change)]));
  el(rep,'h3','Spectra, probe counts and nearest examples');

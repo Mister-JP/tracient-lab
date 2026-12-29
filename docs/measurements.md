@@ -10,6 +10,8 @@ The seven generated tasks use eight samples at 5 Hz. They deliberately share tin
 
 ## Training size and selection
 
+The last observation in the generated examples is captured 50 ms before the decision. Its arrival is 30 ms before the decision. S3 targets the decision time. S6 targets exactly three seconds after the decision. Each prediction head sees only the eight earlier captures.
+
 Whole groups enter a seeded permutation. Each fraction takes a prefix rounded up. Equal counts retain the largest fraction. Data and model seeds are paired, so the seed range at partial sizes includes membership variation. The full training split is fixed. Validation stays the same across all cells.
 
 Trainable parameters start from scratch. The linear model sees the entire standardized history flattened. Each transformer projects observations, adds learned time positions, attends within the already available history and uses the last token for one output. There is no per-token prediction of earlier instants. The decision can use every input up to issue time. A raw-data adapter must prove that offline preprocessing and cached features never include any later evidence.
@@ -33,7 +35,7 @@ At initialization, first epoch, selected epoch and final epoch, the frozen model
 
 1. Fit a simple linear readout to recover the concept and the nuisance factor from training representations. Compare validation accuracy with a shared shuffled-label control and the standardized input. Ridge penalty is one with a free intercept. A missing class on either side suppresses the readout score.
 2. Inspect the centered singular spectrum. Effective rank is the exponential of the entropy of normalized positive singular values. It is undefined at zero spectral mass. A low rank can reflect a simple useful representation or collapse.
-3. Compare centered Gram matrices using linear centered kernel alignment. The same validation rows are compared to initialization and, for the final representation at selected checkpoints, to the first seed at that fraction and width. Similarity cannot tell if the representation is correct.
+3. Compare centered Gram matrices using linear centered kernel alignment. The same validation rows are compared to initialization and, for features immediately before the head at selected checkpoints, to the first seed at that fraction and width. For linear this is the standardized input. For transformers it is the last block's final token. Similarity cannot tell if the representation is correct.
 4. Inspect Euclidean nearest neighbours from training for the last representation before the head. Replace the intended and comparison channels separately by their training means. Check loss changes and output changes. The mask can itself be unrealistic. A recoverable concept can still be ignored by the prediction head.
 
 ## Timing and verification
