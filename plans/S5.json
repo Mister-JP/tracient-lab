@@ -19,6 +19,6 @@
   "epochs": 3,
   "batch": 32,
   "lr": 0.008,
-  "device": "cpu",
+  "device": "auto",
   "max_train_examples": 10000
 }

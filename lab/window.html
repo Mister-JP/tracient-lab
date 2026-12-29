@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--refresh-->
+<title>Learning window · Tracient</title>
+<style>
+:root{--ink:#142b35;--dim:#486370;--teal:#006a69;--rose:#9f2851;--line:#cddadd;--wash:#f4f8f8}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:20px clamp(16px,4vw,54px) 50px;max-width:1180px;background:white;color:var(--ink);font:15px/1.48 "Avenir Next","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header,footer,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+header,footer{border-block:1px solid var(--line);padding:11px 0}
+header{border-top:3px solid var(--teal)}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.16;margin:16px 0 8px;letter-spacing:-.025em}
+h1{font-size:clamp(29px,3.2vw,42px)}
+h2{font-size:25px}
+h3{margin:12px 0 4px;font-size:15px}
+p{margin:6px 0 12px;max-width:85ch}
+p,small,footer{color:var(--dim)}
+small,footer,summary{font-size:13px}
+a,summary,button,.accent{color:var(--teal);font-weight:650;text-underline-offset:.2em}
+summary{cursor:pointer}
+summary:hover,a:hover{color:var(--rose)}
+.eyebrow{font:600 12px "Avenir Next",sans-serif;text-transform:uppercase;letter-spacing:.13em;color:var(--teal)}
+.failed,.rose{color:var(--rose)}
+section{border-top:1px solid var(--line);margin-top:20px}
+label{font-weight:600;font-size:14px}
+select,button{font:inherit;border:1px solid #8da5aa;padding:6px 10px;background:white;color:var(--ink);border-radius:6px;max-width:100%;cursor:pointer}
+button{color:var(--teal);font-weight:600}
+button:hover,button[aria-pressed=true]{background:var(--teal);color:white}
+:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+.scroll{overflow:auto;margin:10px 0 14px}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+td,th{text-align:right;padding:8px 11px;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left}
+th{font-size:12px;font-weight:600;color:var(--dim);background:var(--wash)}
+tr:hover{background:#f5faf9}
+tr.chosen{box-shadow:inset 3px 0 var(--teal);background:#eef8f6}
+details{padding:6px 0}
+pre{max-height:360px;overflow:auto;font-size:12px;background:var(--wash);padding:12px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+svg{width:100%;max-width:580px;display:block;margin:6px 0}
+footer{margin-top:24px}
+meter{width:95px;accent-color:var(--teal)}
+@media(max-width:750px){.grid{grid-template-columns:minmax(0,1fr);gap:0}td,th{padding:7px}body{font-size:14px}.row{display:block}}
+</style>
+<header><span class="eyebrow">Tracient &nbsp; / &nbsp; Learning window</span></header>
+<main></main>
+<footer><a href="run.json">Run record</a><a href="events.jsonl">Event log</a></footer>
+<script type="application/json" id="data">/*payload*/</script>
+<script>
+"use strict";
+const s=JSON.parse(document.getElementById('data').textContent), plan=s.plan, spec=plan?.recipe;
+const main=document.querySelector('main'),footer=document.querySelector('footer');
+const pct=x=>x==null?'—':(x*100).toFixed(1)+'%';
+const num=x=>x==null?'—':Number(x.toPrecision(4)).toString();
+const name=w=>w?'Transformer · '+w:'Linear';
+const phase=s.phase==='exam'?'Examination':s.phase==='fit'?'Validation':'Suite';
+function el(parent,tag,text,cls){
+ const n=document.createElement(tag);
+ if(text instanceof Node)n.append(text);else if(text!=null)n.textContent=text;
+ if(cls)n.className=cls;
+ if(parent)parent.append(n);
+ return n;
+}
+function link(text,href){const a=el(null,'a',text);a.href=href;return a}
+function table(parent,headers,rows){
+ const region=el(parent,'div',null,'scroll'), t=el(region,'table');
+ region.tabIndex=0;
+ const h=el(el(t,'thead'),'tr');
+ headers.forEach(k=>el(h,'th',k).scope='col');
+ const body=el(t,'tbody');
+ return rows.map(cells=>{const tr=el(body,'tr');cells.forEach(v=>el(tr,'td',v??'—'));return tr});
+}
+function detail(parent,title,data){
+ const d=el(parent,'details');el(d,'summary',title);
+ if(data)el(d,'pre',JSON.stringify(data,null,2));
+ return d;
+}
+function section(parent,title){
+ const n=el(parent,'section');el(n,'h2',title);return n;
+}
+function compare(){
+ el(main,'h1',Object.keys(s.stages).length===7?'Seven specialist tasks':'Specialist comparison');
+ el(main,'p','Open a stage to compare model size, data coverage and seeds. Validation chooses a configuration. The examination measures that choice on separate examples. Each row asks a different question.');
+ const header=['Stage · validation','Status','Runs','Device','Selected','Validation'];
+ if(s.demo)header.push('Exam · results');
+ table(main,header,Object.entries(s.stages).map(([stage,r])=>{
+ const title=stage+'   '+(r.title||'');
+ const cells=[r.status==='queued'?title:link(title,stage+'/fit/index.html'),r.status,r.count,r.device?.toUpperCase(),r.width==null?null:name(r.width),pct(r.score)];
+ if(s.demo)cells.push(r.exam==null?null:link(pct(r.exam),stage+'/exam/index.html'));
+ return cells;
+ }));
+ el(main,'p','Each percentage counts hits among all known cases, averaged over seeds. Missing inputs cost a hit. No combined accuracy is defined for these separate tasks.');
+}
+function health(){
+ const body=section(main,'Data coverage');
+ table(body,['Split','Decisions','Groups','Sites','Known','Unknown','Known, no input','Usable','Oldest latest input'],
+ Object.entries(s.health).map(([k,h])=>[k,h.cases,h.groups,h.sites,h.known,h.unknown,h.known_unavailable,h.usable,h.max_latest_capture_age_ms+' ms']));
+ el(body,'p','A known case with no input counts as a miss. Unknown labels stay visible and leave the score. Repeated frames can belong to a single event.');
+ detail(body,'Class balance, label support and timing by split',s.health);
+}
+function chart(parent,log){
+ const NS='http://www.w3.org/2000/svg';
+ function draw(p,tag,attr,text){
+ const node=document.createElementNS(NS,tag);
+ Object.entries(attr).forEach(([k,v])=>node.setAttribute(k,v));
+ if(text!=null)node.textContent=text;p.append(node);return node;
+ }
+ const svg=draw(parent,'svg',{viewBox:'0 0 450 154',role:'img','aria-label':'Loss by epoch. Exact values follow.'});
+ const hi=Math.max(1e-10,...log.flatMap(e=>[e.train_loss,e.val_loss]))*1.06;
+ const X=i=>log.length===1?235:57+373*i/(log.length-1),Y=y=>125-109*y/hi;
+ for(const v of [0,hi/2,hi]){
+ draw(svg,'line',{x1:56,x2:438,y1:Y(v),y2:Y(v),stroke:'#d8e2e4'});
+ draw(svg,'text',{x:50,y:Y(v)+4,'text-anchor':'end','font-size':11,fill:'#486370'},num(v));
+ }
+ for(const [k,color,dash] of [['train_loss','#006a69','none'],['val_loss','#9f2851','5,4']]){
+ draw(svg,'polyline',{points:log.map((e,i)=>X(i)+','+Y(e[k])).join(' '),fill:'none',stroke:color,'stroke-dasharray':dash,'stroke-width':2});
+ log.forEach((e,i)=>{
+ if(i%Math.ceil(log.length/8)===0||i===log.length-1){
+ draw(svg,'circle',{cx:X(i),cy:Y(e[k]),r:3.4,fill:color});
+ if(k==='train_loss')draw(svg,'text',{x:X(i),y:144,'text-anchor':'middle','font-size':12,fill:'#486370'},e.epoch);
+ }
+ });
+ }
+}
+function scores(parent,m){
+ const rows=[['All known',m],...Object.entries(m.by_light),...Object.entries(m.by_site).map(([k,v])=>['Site '+k,v])];
+ table(parent,['Slice','Hits / known','No call','Coverage','Full score','On calls',...(spec.tolerance_m==null?['Precision +','Recall +','F1 +','Brier']:['Median m','p95 m','RMSE m'])],
+ rows.map(([k,x])=>[k,x.hits+' / '+x.known,x.no_call,pct(x.coverage),pct(x.score),pct(x.conditional),
+ ...(x.positive?[pct(x.positive.precision),pct(x.positive.recall),pct(x.positive.f1),num(x.brier)]:[num(x.median),num(x.p95),num(x.rmse)])]));
+ detail(parent,'Exact counts, errors and probability checks',m);
+}
+
+function training(parent,row){
+ const log=row.epochs;
+ if(!log.length){el(parent,'p','No completed epoch for this run.');return}
+ const pair=el(parent,'div',null,'grid'),left=el(pair,'div'),right=el(pair,'div');
+ el(left,'h3','Loss by epoch · lower is better');
+ el(left,'span','Training ━   ','accent');el(left,'span','  Validation ┄','rose');
+ chart(left,log);
+ const best=log[(row.best||log.length)-1];
+ el(right,'h3',(row.best?'Selected':'Latest')+' epoch '+best.epoch+'  ·  '+best.parameters.toLocaleString()+' parameters');
+ table(right,['Layer','Gradient','Update / weight','Activation SD'],Object.keys(best.grad_norm).map(k=>[k,num(best.grad_norm[k]),pct(best.relative_update[k]),num(best.activations[k]?.std)]));
+ el(right,'small','Gradient is the mean batch norm. Updates compare weights at the start and end of the epoch.');
+ const d=detail(parent,'Epoch measurements and checkpoint hashes');
+ table(d,['Epoch','Train loss','Val loss','Train cases','Steps','Learning rate','Cases/s'],log.map(e=>[e.epoch,num(e.train_loss),num(e.val_loss),e.train_cases,e.steps,num(e.lr),num(e.train_cases_per_second)]));
+ detail(d,'All logged values',log);
+ if(!row.probe)return;
+ const p=row.probe, mask=p.masking;
+ const rep=section(parent,'Which clues survive training?');
+ el(rep,'p','A small readout tries to recover two labels from each frozen layer. Compare it with shuffled labels on the same '+p.cases+' validation cases. Recovering a clue does not prove the model uses it.');
+ table(rep,['Layer','Concept','Shuffled','Nuisance','Shuffled','Effective rank','Similarity to epoch 1'],
+ Object.entries(p.layers).map(([k,v])=>[k,pct(v.concept.accuracy),pct(v.concept.shuffled_accuracy),pct(v.nuisance.accuracy),pct(v.nuisance.shuffled_accuracy),num(v.effective_rank),num(v.cka_to_first)]));
+ el(rep,'p','Replace one feature with its training mean. A larger loss increase after removing the intended evidence supports reliance on that feature. Unnatural masks can also change predictions.');
+ table(rep,['Removed','Change in loss','Mean absolute output change'],['target','sham'].map(k=>[k==='target'?'Evidence':'Comparison feature',num(mask[k].loss_delta),num(mask[k].mean_absolute_change)]));
+ rep.append(link('Spectrum, probe counts and nearest examples',row.id+'/probe-'+row.best+'.json'));
+ if(row.runtime){
+ const rt=row.runtime;
+ const system=section(parent,'Inference on this device');
+ el(system,'p','p50 / p95 / p99   ·   '+rt.p50_p95_p99_ms.map(num).join(' / ')+' ms   ·   '+rt.samples_ms.length+' warm single-case calls. Includes output transfer. Excludes camera capture, queueing and delivery.');
+ detail(system,'Timings and memory',rt);
+ }
+}
+function trials(){
+ const fit=s.phase==='fit';
+ const tol=spec.tolerance_m;
+ const explanation=tol==null?'A probability of 0.5 or more counts as positive.':'A location within '+tol+' m of its target counts as a hit.';
+ el(main,'h1',spec.title);
+ el(main,'p',explanation+' Each score includes all known cases. A dash means no estimate is available.');
+ if(s.summary){
+ el(main,'h2','Validation by training size');
+ el(main,'p','The lowest mean validation loss at full size selects one model across seeds. The score measures hits, so the two rankings may differ.');
+ const rows=table(main,['Model','Training groups','Mean loss','Mean score','Seed range','Inspect seed'],
+ s.summary.map(x=>{
+ const group=el(null,'span');
+ for(const id of x.trials){
+ const b=el(group,'button',s.trials.find(t=>t.id===id).config.seed);
+ b.dataset.id=id;b.onclick=()=>select(id);group.append(' ');
+ }
+ return [name(x.width),pct(x.fraction),num(x.mean_loss),pct(x.mean_score),pct(x.min_score)+' – '+pct(x.max_score),group];
+ }));
+ rows.forEach((tr,i)=>tr.classList.toggle('chosen',s.selected.includes(s.summary[i].trials[0])));
+ el(main,'p','The tinted row is the frozen selection. The range shows the smallest and largest seed scores.');
+ if(s.skipped_fractions.length)el(main,'p','Same group counts after rounding, skipped '+s.skipped_fractions.map(pct).join(', '));
+ }
+ if(!fit&&s.mean_score!=null)el(main,'h2','Mean across frozen seeds · '+pct(s.mean_score));
+ if(Object.keys(s.health).length)health();
+ if(!s.trials.length)return;
+ const bar=el(main,'section',null,'row');
+ el(bar,'h2',fit?'Inspect a training run':'Inspect a frozen model');
+ const label=el(bar,'label','Run   '),menu=el(label,'select'),body=el(main,'div');
+ for(const t of s.trials){
+ const prefix=fit?pct(t.fraction)+' · ':'';
+ const text=t.id+' · '+name(t.config.width)+' · '+prefix+'seed '+t.config.seed+(fit?' · '+t.status:'');
+ el(menu,'option',text).value=t.id;
+ }
+ function select(id){
+ const t=s.trials.find(x=>x.id===id);
+ menu.value=id;body.replaceChildren();
+ document.querySelectorAll('button[data-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
+ if(t.score){
+ scores(body,t.score);
+ if(t.paired){
+ const p=t.paired;
+ el(body,'p','Against linear on the same cases   ·   '+p.wins+' gained, '+p.losses+' lost, '+p.ties+' unchanged. Mean change per event '+pct(p.group_gain)+'.');
+ detail(body,'Paired changes and exploratory group interval',p);
+ }
+ body.append(link('Saved predictions and case keys',fit?id+'/val.npz':id+'.npz'));
+ }
+ if(fit){
+ if(t.health)detail(body,'Training subset · '+t.health.groups+' groups · '+t.health.usable+' usable',t.health);
+ training(body,t);
+ }
+ detail(body,'Run configuration',t.config);
+ }
+ menu.onchange=()=>select(menu.value);
+ select(s.trials.find(x=>x.status==='failed'||x.status==='running')?.id||s.selected?.[0]||s.trials[0].id);
+}
+el(document.querySelector('header'),'strong',[spec?.stage,phase,s.device?.toUpperCase(),s.status].filter(Boolean).join('   /   '),s.status==='failed'?'failed':'accent');
+if(s.demo||plan?.synthetic)el(main,'h3','Generated examples only · software check','rose');
+if(s.status==='running')el(main,'p','In progress · '+s.event+' · refreshes every five seconds. Check the update time if progress stops.');
+if(s.error)el(main,'p','Stopped after '+s.failed_after+' · '+s.error,'failed');
+if(s.stages)compare();
+if(spec)trials();
+if(plan)detail(main,'Inputs, device selection and reproducibility',{plan,devices:s.devices,fit:s.fit_sha256,selection:s.selected});
+if(s.status!=='running')footer.append(link('Artifact manifest','manifest.json'));
+el(footer,'small',s.updated.slice(0,19).replace('T',' ')+' UTC · '+num(s.seconds)+' s');
+</script>
+</html>
