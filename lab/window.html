@@ -150,11 +150,13 @@ function training(parent,row){
  const p=row.probe, mask=p.masking;
  const rep=section(parent,'Which clues survive training?');
  el(rep,'p','A small readout tries to recover two labels from each frozen layer. Compare it with shuffled labels on the same '+p.cases+' validation cases. Recovering a clue does not prove the model uses it.');
- table(rep,['Layer','Concept','Shuffled','Nuisance','Shuffled','Effective rank','Similarity to epoch 1'],
- Object.entries(p.layers).map(([k,v])=>[k,pct(v.concept.accuracy),pct(v.concept.shuffled_accuracy),pct(v.nuisance.accuracy),pct(v.nuisance.shuffled_accuracy),num(v.effective_rank),num(v.cka_to_first)]));
+ table(rep,['Layer','Concept','Shuffled','Nuisance','Shuffled','Effective rank','Similarity to init'],
+ Object.entries(p.layers).map(([k,v])=>[k,pct(v.concept.accuracy),pct(v.concept.shuffled_accuracy),pct(v.nuisance.accuracy),pct(v.nuisance.shuffled_accuracy),num(v.effective_rank),num(v.cka_to_initial)]));
+ if(row.cka_to_first_seed!=null)el(rep,'p','Final-layer similarity to the first seed on the same validation cases · '+num(row.cka_to_first_seed)+'.');
  el(rep,'p','Replace one feature with its training mean. A larger loss increase after removing the intended evidence supports reliance on that feature. Unnatural masks can also change predictions.');
  table(rep,['Removed','Change in loss','Mean absolute output change'],['target','sham'].map(k=>[k==='target'?'Evidence':'Comparison feature',num(mask[k].loss_delta),num(mask[k].mean_absolute_change)]));
- rep.append(link('Spectrum, probe counts and nearest examples',row.id+'/probe-'+row.best+'.json'));
+ el(rep,'h3','Spectra, probe counts and nearest examples');
+ for(const i of [...new Set([0,1,row.best,log.length])])rep.append(link(i?'Epoch '+i:'Initialization',row.id+'/probe-'+i+'.json'),'   ');
  if(row.runtime){
  const rt=row.runtime;
  const system=section(parent,'Inference on this device');
@@ -176,7 +178,7 @@ function trials(){
  const group=el(null,'span');
  for(const id of x.trials){
  const b=el(group,'button',s.trials.find(t=>t.id===id).config.seed);
- b.dataset.id=id;b.onclick=()=>select(id);group.append(' ');
+ b.dataset.id=id;b.onclick=()=>{select(id);menu.focus();bar.scrollIntoView()};group.append(' ');
  }
  return [name(x.width),pct(x.fraction),num(x.mean_loss),pct(x.mean_score),pct(x.min_score)+' – '+pct(x.max_score),group];
  }));

@@ -48,7 +48,7 @@ def _predict(path, model, split, config):
         return saved["pred"]
 
 
-def _trial(win, row, train, val, control):
+def _trial(win, row, train, val, control, anchors):
     folder = win.folder / row["id"]
     folder.mkdir()
     config = row["config"]
@@ -64,13 +64,21 @@ def _trial(win, row, train, val, control):
         row["epochs"].append(log)
         win.emit("epoch", trial=row["id"], **log)
 
-    selected = engine.fit(train, val, task, config, folder, record)
+    reference = {}
+
+    def initialized(model):
+        snapshot, grams = inspectors.snapshot(model, train, val, task, config, {})
+        reference.update(grams)
+        r.save(folder / "probe-0.json", r.encode(snapshot))
+        row["initial_sha256"] = r.digest(folder / "initial.pt")
+        win.emit("initialized", trial=row["id"], sha256=row["initial_sha256"])
+
+    selected = engine.fit(train, val, task, config, folder, record, before=initialized)
     if len(row["epochs"]) != config["epochs"]:
         raise RuntimeError("incomplete training trace")
     row["best"] = selected
     row["loss"] = row["epochs"][selected - 1]["val_loss"]
     win.emit("diagnostics", trial=row["id"], best=selected)
-    reference = {}
     for e in sorted({1, selected, config["epochs"]}):
         model = _restore(win.folder, row, train, task, e)
         if e == selected:
@@ -78,8 +86,16 @@ def _trial(win, row, train, val, control):
         snapshot, grams = inspectors.snapshot(
             model, train, val, task, config, reference
         )
-        if e == 1:
-            reference = grams
+        if e == selected:
+            # One last-layer Gram matrix per width, freed at the next fraction.
+            final = grams[list(grams)[-1]]
+            first = anchors.setdefault(config["width"], final)
+            if (
+                config["seed"] != spec["seeds"][0]
+                and first is not None
+                and final is not None
+            ):
+                row["cka_to_first_seed"] = float((first * final).sum())
         r.save(folder / f"probe-{e}.json", r.encode(snapshot))
         if e == selected:
             row["probe"] = dict(
@@ -165,12 +181,15 @@ def train(win, package, inputs, approval):
     for row in state["trials"]:
         row["config"]["device"] = backend
     control = None
+    anchors = {}
     for row in state["trials"]:
         cfg = row["config"]
         baseline = cfg["model"] == "linear"
         try:
             sample = data.subset(train, row["fraction"], cfg["seed"])
-            pred = _trial(win, row, sample, val, None if baseline else control)
+            if baseline and cfg["seed"] == spec["seeds"][0]:
+                anchors.clear()
+            pred = _trial(win, row, sample, val, None if baseline else control, anchors)
             if baseline:
                 control = pred
         except BaseException:

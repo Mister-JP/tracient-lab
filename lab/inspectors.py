@@ -26,7 +26,7 @@ def snapshot(model, train, val, task, config, reference):
         z = np.concatenate(blocks)
         grams[layer] = _gram(z)
         prior = reference.get(layer)
-        result["layers"][layer]["cka_to_first"] = (
+        result["layers"][layer]["cka_to_initial"] = (
             float((prior * grams[layer]).sum())
             if prior is not None and grams[layer] is not None
             else None

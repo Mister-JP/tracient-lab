@@ -231,7 +231,7 @@ def _publish(model, path):
             temp.unlink(missing_ok=True)
 
 
-def fit(train, val, task, config, out, emit):
+def fit(train, val, task, config, out, emit, *, before=None):
     """Fit only known, available cases. Select earliest minimum validation loss."""
     out = Path(out)
     if not out.is_dir():
@@ -257,6 +257,9 @@ def fit(train, val, task, config, out, emit):
     del x
     _finite(model.center)
     _finite(model.scale)
+    if before is not None:
+        _publish(model, out / "initial.pt")
+        before(model)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     rng = np.random.default_rng(config["seed"])
     common = dict(parameters=sum(p.numel() for p in model.parameters()))
