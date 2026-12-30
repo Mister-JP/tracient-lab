@@ -12,7 +12,11 @@ import torch
 from torch.nn import functional as F
 
 from . import records
+from .choice_net import ARMS as CHOICE_ARMS, VERSION as CHOICE_VERSION
+from .choice_net import ChoiceNet, endpoint_distance_squared, top_path
 from .scene_net import HORIZONS, SceneNet, VERSION
+
+CHOICE_CLIP = 5.0
 
 
 def _check(data):
@@ -105,6 +109,26 @@ def _loss(pred, y, known):
     return terms.sum() / known.sum(), terms.sum(0)
 
 
+def _choice_objective(model, x, kind, y):
+    """Score only known three-second endpoints. _check requires them."""
+    paths, logits, z = model._encode(x, kind)
+    squared = endpoint_distance_squared(paths, y)
+    target = squared.argmin(dim=1)
+    ce = F.cross_entropy(logits, target)
+    if model.arm == "choice_hit":
+        # Each distinct endpoint inside 2 m earns a whole term. Retain rows
+        # with no support in the mean. Duplicates are masked to -inf by the
+        # bank, so select terms before summing rather than multiplying by zero.
+        hits = (squared <= 4.0) & torch.isfinite(logits)
+        terms = F.log_softmax(logits, dim=1).masked_fill(~hits, 0.0)
+        loss = -terms.sum(1).mean()
+    else:
+        loss = ce
+    probs = logits.detach().softmax(1)
+    pred = top_path(paths, probs)
+    return pred, z, loss, target, probs, ce.detach()
+
+
 def _moving(x):
     v = (x[:, 0] * np.array([-5.0, -3.0, -1.0, 1.0, 3.0, 5.0])[:, None]).sum(1) / 7
     return np.linalg.norm(v, axis=1) >= 1
@@ -153,9 +177,22 @@ def _validate(model, valid, moving, batch_size, device):
     model.eval()
     start = perf_counter()
     preds, losses = [], []
+    choice = isinstance(model, ChoiceNet)
+    if choice:
+        objective = nll = brier = 0.0
+        confusion = np.zeros((6, 6), dtype=np.int64)
     for i in range(0, len(valid["x"]), batch_size):
         x, k, y, mask = _batch(valid, slice(i, i + batch_size), device)
-        pred = model(x, k)
+        if choice:
+            pred, _, loss, target, p, ce = _choice_objective(model, x, k, y)
+            objective += float(loss) * len(x)
+            nll += float(ce) * len(x)
+            truth = target.cpu().numpy()
+            probs = p.cpu().numpy()
+            np.add.at(confusion, (truth, probs.argmax(1)), 1)
+            brier += float(np.square(probs - np.eye(6)[truth]).sum())
+        else:
+            pred = model(x, k)
         preds.append(pred.cpu().numpy())
         losses.append(_loss(pred, y, mask)[1].cpu().numpy())
     pred = np.concatenate(preds)
@@ -163,12 +200,23 @@ def _validate(model, valid, moving, batch_size, device):
         raise FloatingPointError("nonfinite validation")
     totals = np.sum(losses, axis=0, dtype=float)
     counts = valid["known"].sum(0)
-    return dict(
+    result = dict(
         seconds_forward_and_loss=perf_counter() - start,
         loss=float(totals.sum() / counts.sum()),
         by_horizon=_means(totals, counts),
         **_metrics(pred, valid, moving),
     )
+    if choice:
+        if not all(map(math.isfinite, (objective, nll, brier))):
+            raise FloatingPointError("nonfinite choice validation")
+        result.update(
+            smooth_l1=result["loss"],
+            loss=objective / len(pred),
+            nearest_ce=nll / len(pred),
+            brier=brier / len(pred),
+            nearest_by_selected=confusion.tolist(),
+        )
+    return result
 
 
 def _means(values, counts):
@@ -207,8 +255,13 @@ def _step(model, optimizer, batch, step, steps):
     x, k, y, mask = batch
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    pred, z = model(x, k, return_latent=True)
-    loss, sums = _loss(pred, y, mask)
+    choice = isinstance(model, ChoiceNet)
+    if choice:
+        pred, z, loss, target, probs, ce = _choice_objective(model, x, k, y)
+        _, sums = _loss(pred, y, mask)
+    else:
+        pred, z = model(x, k, return_latent=True)
+        loss, sums = _loss(pred, y, mask)
     loss.backward()
     params = dict(model.named_parameters())
     missing = [name for name, p in params.items() if p.grad is None]
@@ -217,8 +270,9 @@ def _step(model, optimizer, batch, step, steps):
     # One transfer for all pre-clip gradients; keep the log outside autograd.
     before = torch.nn.utils.parameters_to_vector([p.detach() for p in params.values()])
     grads = torch.nn.utils.parameters_to_vector([p.grad for p in params.values()])
+    limit = CHOICE_CLIP if choice else 1.0
     grad_norm = torch.nn.utils.clip_grad_norm_(
-        model.parameters(), max_norm=1.0, error_if_nonfinite=True
+        model.parameters(), max_norm=limit, error_if_nonfinite=True
     )
     optimizer.step()
     after = torch.nn.utils.parameters_to_vector([p.detach() for p in params.values()])
@@ -261,12 +315,12 @@ def _step(model, optimizer, batch, step, steps):
             weight=w, gradient=g, update=delta, ratio=delta / w if w else None
         )
     loss, grad, mean, std, spread, peak, pred_std, moment_max, *sums = info.tolist()
-    return dict(
+    result = dict(
         lr=lr,
         loss=loss,
         loss_sums=sums,
         grad_norm=grad,
-        clipped=grad > 1.0,
+        clipped=grad > limit,
         layers=stats,
         missing_gradients=missing,
         skipped=False,
@@ -277,6 +331,19 @@ def _step(model, optimizer, batch, step, steps):
         pred_3s_mean_dim_std_m=pred_std,
         adam_abs_max=moment_max,
     )
+    if choice:
+        truth = target.cpu().numpy()
+        scores = probs.cpu().numpy()
+        brier = float(np.square(scores - np.eye(6)[truth]).sum(1).mean())
+        if not math.isfinite(float(ce)) or not math.isfinite(brier):
+            raise FloatingPointError("nonfinite nearest-class diagnostics")
+        result.update(
+            nearest_ce=float(ce),
+            brier=brier,
+            nearest_counts=_counts(truth),
+            selected_counts=_counts(scores.argmax(1)),
+        )
+    return result
 
 
 def _checkpoint(out, model, name, step, epoch, seed):
@@ -284,7 +351,7 @@ def _checkpoint(out, model, name, step, epoch, seed):
     temp = out / f".{name}.tmp"
     torch.save(
         dict(
-            version=VERSION,
+            version=CHOICE_VERSION if isinstance(model, ChoiceNet) else VERSION,
             arm=model.arm,
             seed=seed,
             epoch=epoch,
@@ -303,6 +370,7 @@ def fit(train, valid, arm, seed, out, device, *, steps=1500, batch_size=2048, ep
     if any(out.iterdir()):
         raise FileExistsError("use a fresh output directory")
     clock, step, epoch = perf_counter(), 0, 0
+    choice = arm in CHOICE_ARMS
     config = dict(
         arm=arm,
         seed=seed,
@@ -310,8 +378,20 @@ def fit(train, valid, arm, seed, out, device, *, steps=1500, batch_size=2048, ep
         steps=steps,
         batch_size=batch_size,
         epochs=epochs,
-        version=VERSION,
+        version=CHOICE_VERSION if choice else VERSION,
     )
+    if choice:
+        hit = arm == "choice_hit"
+        config.update(
+            objective="distinct_2m_3s_summed_cross_entropy"
+            if hit
+            else "nearest_3s_cross_entropy",
+            softmax="normalized_hit_weights" if hit else "nearest_class_probabilities",
+            brier_target="nearest_3s_class",
+            by_horizon_metric="top_path_smooth_l1",
+            max_grad_norm=CHOICE_CLIP,
+            cpu_threads=torch.get_num_threads(),
+        )
     with (out / "config.json").open("x") as file:
         file.write(records.encode(config))
     try:
@@ -337,7 +417,7 @@ def fit(train, valid, arm, seed, out, device, *, steps=1500, batch_size=2048, ep
             raise ValueError("invalid full row numbers")
         with torch.random.fork_rng(devices=[]):
             torch.random.default_generator.manual_seed(seed)
-            model = SceneNet(arm).to(device)
+            model = (ChoiceNet(arm) if choice else SceneNet(arm)).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015, weight_decay=0.01)
         moving = _moving(valid["x"])
         bounds = [steps * e // epochs for e in range(1, epochs + 1)]
@@ -362,7 +442,9 @@ def fit(train, valid, arm, seed, out, device, *, steps=1500, batch_size=2048, ep
             ):
                 start = perf_counter()
                 current = row[idx]
-                noise = None if arm == "clean" else _noise(current, visits, seed)
+                noise = (
+                    None if choice or arm == "clean" else _noise(current, visits, seed)
+                )
                 batch = _batch(train, idx, device, noise)
                 health = _step(model, optimizer, batch, step, steps)
                 seconds = perf_counter() - start
